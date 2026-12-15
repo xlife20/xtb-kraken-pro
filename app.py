@@ -4,20 +4,93 @@ import pandas as pd
 import zipfile, io, os
 import yfinance as yf
 
-st.set_page_config(page_title="XTB & Kraken Pro", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="NEXUS // XTB & Kraken HUD", page_icon="💠", layout="wide")
 
+# CSS FUTURIST: CYBER-HUD, COLȚURI TEȘITE, NEON GLOW & GLASSMORPHISM
 st.markdown("""
 <style>
-    .stApp { background-color: #080C16; color: #F8FAFC !important; }
-    header[data-testid="stHeader"] { background-color: rgba(8, 12, 22, 0.85); }
-    section[data-testid="stSidebar"] { background-color: #0B1120 !important; border-right: 1px solid #1E293B; }
-    div[data-testid="stMetric"] { background-color: #0F172A; border: 1px solid #1E293B; border-radius: 12px; padding: 15px 18px; }
-    div[data-testid="stMetric"]:hover { border-color: #38BDF8; }
-    div[data-testid="stMetricLabel"] * { color: #94A3B8 !important; font-size: 0.82rem !important; text-transform: uppercase; }
-    div[data-testid="stMetricValue"] * { color: #FFFFFF !important; font-size: 1.7rem !important; font-weight: 700 !important; }
-    .top-bar { display: flex; justify-content: space-between; align-items: center; background: #0F172A; border: 1px solid #1E293B; border-radius: 12px; padding: 12px 22px; margin-bottom: 18px; }
-    .brand-title { font-size: 1.2rem; font-weight: 700; color: #38BDF8; }
-    .status-badge { background: rgba(16,185,129,0.15); color: #10B981; border: 1px solid #10B981; padding: 3px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; }
+@import url('https://googleapis.com');
+
+.stApp {
+    background: radial-gradient(circle at 15% 15%, #0D1B3E 0%, #050811 55%, #020308 100%);
+    color: #E0F2FE !important;
+    font-family: 'Rajdhani', sans-serif;
+}
+header[data-testid="stHeader"] { background: transparent; }
+section[data-testid="stSidebar"] {
+    background: rgba(6, 12, 26, 0.92) !important;
+    border-right: 1px solid rgba(0, 243, 255, 0.25);
+    box-shadow: 4px 0 25px rgba(0, 243, 255, 0.08);
+}
+
+/* CARDURI KPI CU COLȚURI TEȘITE SCI-FI */
+div[data-testid="stMetric"] {
+    background: linear-gradient(135deg, rgba(13, 25, 52, 0.75) 0%, rgba(6, 12, 28, 0.9) 100%);
+    border: 1px solid rgba(0, 243, 255, 0.35);
+    border-left: 4px solid #00F3FF;
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    padding: 16px 20px;
+    box-shadow: 0 0 20px rgba(0, 243, 255, 0.12);
+    transition: all 0.25s ease-in-out;
+}
+div[data-testid="stMetric"]:hover {
+    border-color: #FF007F;
+    border-left-color: #FF007F;
+    box-shadow: 0 0 25px rgba(255, 0, 127, 0.25);
+    transform: translateY(-2px);
+}
+div[data-testid="stMetricLabel"] * {
+    font-family: 'Orbitron', sans-serif !important;
+    color: #7DD3FC !important;
+    font-size: 0.72rem !important;
+    letter-spacing: 0.12em;
+}
+div[data-testid="stMetricValue"] * {
+    font-family: 'Orbitron', sans-serif !important;
+    color: #FFFFFF !important;
+    font-size: 1.65rem !important;
+    text-shadow: 0 0 12px rgba(0, 243, 255, 0.55);
+}
+
+/* BARA DE SUS TIP COMMAND CENTER */
+.hud-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: linear-gradient(90deg, rgba(0, 243, 255, 0.12) 0%, rgba(10, 18, 38, 0.85) 50%, rgba(255, 0, 127, 0.12) 100%);
+    border: 1px solid rgba(0, 243, 255, 0.4);
+    clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 18px 100%, 0 50%);
+    padding: 14px 32px;
+    margin-bottom: 22px;
+    box-shadow: 0 0 30px rgba(0, 243, 255, 0.15);
+}
+.hud-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 1.25rem;
+    font-weight: 900;
+    letter-spacing: 2.5px;
+    background: linear-gradient(90deg, #00F3FF, #FFFFFF, #FF007F);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.hud-pill {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.75rem;
+    color: #00F3FF;
+    border: 1px solid #00F3FF;
+    background: rgba(0, 243, 255, 0.1);
+    padding: 4px 14px;
+    box-shadow: 0 0 12px rgba(0, 243, 255, 0.4);
+}
+.section-tag {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.8rem;
+    color: #00F3FF;
+    letter-spacing: 1.5px;
+    border-bottom: 1px solid rgba(0, 243, 255, 0.3);
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -105,16 +178,10 @@ def save_and_load(files):
             elif "txid" in txt[:500]:
                 kp.append(parse_kraken(txt, usd_eur))
 
-    df_xo = pd.concat(xo, ignore_index=True) if xo else pd.DataFrame()
-    df_xc = pd.concat(xc, ignore_index=True) if xc else pd.DataFrame()
-    df_xcl = pd.concat(xcl, ignore_index=True) if xcl else pd.DataFrame()
-    df_kp = pd.concat(kp, ignore_index=True) if kp else pd.DataFrame()
-
-    # Salvăm permanent pe disc
-    df_xo.to_pickle(f"{DATA_DIR}/xo.pkl")
-    df_xc.to_pickle(f"{DATA_DIR}/xc.pkl")
-    df_xcl.to_pickle(f"{DATA_DIR}/xcl.pkl")
-    df_kp.to_pickle(f"{DATA_DIR}/kp.pkl")
+    (pd.concat(xo, ignore_index=True) if xo else pd.DataFrame()).to_pickle(f"{DATA_DIR}/xo.pkl")
+    (pd.concat(xc, ignore_index=True) if xc else pd.DataFrame()).to_pickle(f"{DATA_DIR}/xc.pkl")
+    (pd.concat(xcl, ignore_index=True) if xcl else pd.DataFrame()).to_pickle(f"{DATA_DIR}/xcl.pkl")
+    (pd.concat(kp, ignore_index=True) if kp else pd.DataFrame()).to_pickle(f"{DATA_DIR}/kp.pkl")
 
 def load_saved():
     if os.path.exists(f"{DATA_DIR}/xo.pkl"):
@@ -123,25 +190,21 @@ def load_saved():
     return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
 
 with st.sidebar:
-    st.markdown("### 📂 Date Portofoliu")
-    files = st.file_uploader("Actualizează rapoartele (.zip, .csv, .xlsx)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
+    st.markdown('<div class="section-tag">💠 DATA UPLINK</div>', unsafe_allow_html=True)
+    files = st.file_uploader("Sync .zip / .csv / .xlsx", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
     if files:
         save_and_load(files)
-        st.success("✅ Date salvate în memorie!")
-
-    filtru = st.selectbox("Platformă", ["Toate (XTB + Kraken)", "Doar XTB", "Doar Kraken"])
-
+        st.success("UPLINK COMPLETE")
+    filtru = st.selectbox("SECTOR", ["Toate (XTB + Kraken)", "Doar XTB", "Doar Kraken"])
     if os.path.exists(f"{DATA_DIR}/xo.pkl"):
-        st.markdown("---")
-        if st.button("🗑️ Șterge datele salvate", use_container_width=True):
+        if st.button("PURGE MEMORY", use_container_width=True):
             for fn in os.listdir(DATA_DIR): os.remove(os.path.join(DATA_DIR, fn))
             st.rerun()
 
 df_xo, df_xc, df_xcl, df_kp = load_saved()
 has_data = not df_xo.empty or not df_kp.empty
 
-badge_txt = "● DATE SALVATE ACTIV" if has_data else "● AȘTEAPTĂ IMPORT"
-st.markdown(f'<div class="top-bar"><div class="brand-title">⚡ XTB & KRAKEN // TERMINAL PORTOFOLIU</div><div class="status-badge">{badge_txt}</div></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="hud-header"><div class="hud-title">NEXUS // XTB & KRAKEN QUANTUM HUD</div><div class="hud-pill">{"● ONLINE // DATA LOCKED" if has_data else "○ STANDBY"}</div></div>', unsafe_allow_html=True)
 
 if has_data:
     df_all = pd.concat([df_xo, df_kp], ignore_index=True)
@@ -156,10 +219,10 @@ if has_data:
     div_net = df_xc[df_xc["Tip"].isin(["Dividend", "Withholding tax"])]["Suma_EUR"].sum() if not df_xc.empty else 0.0
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Valoare Totală", f"€ {v_tot:,.2f}", "XTB + Kraken")
-    c2.metric("Portofoliu XTB", f"€ {v_xtb:,.2f}", f"{p_open:+.2f} € deschis")
-    c3.metric("Portofoliu Kraken", f"€ {v_krk:,.2f}", "Prețuri Live")
-    c4.metric("Profit Închis + Dividende", f"€ {(p_closed + div_net):,.2f}", f"Dividende: € {div_net:.2f}")
+    c1.metric("TOTAL NET WORTH", f"€ {v_tot:,.2f}", "CORE MATRIX")
+    c2.metric("XTB EQUITIES", f"€ {v_xtb:,.2f}", f"{p_open:+.2f} € OPEN P/L")
+    c3.metric("KRAKEN VAULT", f"€ {v_krk:,.2f}", "LIVE FEED")
+    c4.metric("YIELD + REALIZED", f"€ {(p_closed + div_net):,.2f}", f"DIV: € {div_net:.2f}")
 
     st.write("")
     r2_1, r2_2 = st.columns([2.2, 1])
@@ -170,27 +233,45 @@ if has_data:
             if not d.empty:
                 d["Luna"] = d["Data"].dt.to_period("M").astype(str)
                 g = d.groupby("Luna")["Suma_EUR"].sum().reset_index()
-                fig_div.add_trace(go.Bar(x=g["Luna"], y=g["Suma_EUR"], marker_color="#38BDF8", text=[f"€{v:.2f}" for v in g["Suma_EUR"]], textposition="outside"))
-        fig_div.update_layout(title="DIVIDENDE NETE LUNARE (XTB)", paper_bgcolor="#0F172A", plot_bgcolor="#0F172A", font_color="#F8FAFC", height=320, margin=dict(l=15,r=15,t=40,b=15), xaxis=dict(showgrid=False), yaxis=dict(gridcolor="#1E293B", tickprefix="€"))
+                fig_div.add_trace(go.Scatter(
+                    x=g["Luna"], y=g["Suma_EUR"], mode="lines+markers+text",
+                    line=dict(color="#00F3FF", width=3, shape="spline"),
+                    marker=dict(size=8, color="#FF007F", line=dict(color="#00F3FF", width=2)),
+                    fill="tozeroy", fillcolor="rgba(0, 243, 255, 0.12)",
+                    text=[f"€{v:.2f}" for v in g["Suma_EUR"]], textposition="top center"
+                ))
+        fig_div.update_layout(title="FLUX DIVIDENDE NETE (HOLOGRAM)", paper_bgcolor="rgba(10,18,38,0.65)", plot_bgcolor="rgba(5,8,17,0.4)", font_color="#E0F2FE", height=320, margin=dict(l=15,r=15,t=45,b=15), xaxis=dict(showgrid=True, gridcolor="rgba(0,243,255,0.1)"), yaxis=dict(gridcolor="rgba(0,243,255,0.1)", tickprefix="€"))
         st.plotly_chart(fig_div, use_container_width=True)
 
     with r2_2:
         if not df_all.empty:
             cat = df_all.groupby("Categorie")["Valoare_EUR"].sum().reset_index()
-            fig_cat = go.Figure(go.Pie(labels=cat["Categorie"], values=cat["Valoare_EUR"], hole=0.68, marker=dict(colors=["#38BDF8","#F97316","#0284C7","#10B981","#8B5CF6"], line=dict(color="#0F172A", width=3))))
-            fig_cat.update_layout(title="ALOCARE ACTIVE", paper_bgcolor="#0F172A", font_color="#F8FAFC", height=320, margin=dict(l=10,r=10,t=40,b=10), annotations=[dict(text=f"€{v_tot:,.0f}", x=0.5, y=0.5, font_size=15, font_color="#38BDF8", showarrow=False)])
-            st.plotly_chart(fig_cat, use_container_width=True)
+            fig_rad = go.Figure(go.Scatterpolar(
+                r=cat["Valoare_EUR"], theta=cat["Categorie"], fill="toself",
+                fillcolor="rgba(255, 0, 127, 0.25)", line=dict(color="#FF007F", width=2.5),
+                marker=dict(color="#00F3FF", size=7)
+            ))
+            fig_rad.update_layout(
+                title="RADAR EXPUNERE ACTIVE", paper_bgcolor="rgba(10,18,38,0.65)", font_color="#E0F2FE", height=320,
+                polar=dict(bgcolor="rgba(5,8,17,0.6)", radialaxis=dict(visible=True, gridcolor="rgba(0,243,255,0.2)", color="#7DD3FC"), angularaxis=dict(gridcolor="rgba(0,243,255,0.2)", color="#00F3FF")),
+                margin=dict(l=30,r=30,t=45,b=20)
+            )
+            st.plotly_chart(fig_rad, use_container_width=True)
 
-    r3_1, r3_2, r3_3 = st.columns([1.3, 1.4, 0.9])
+    r3_1, r3_2, r3_3 = st.columns([1.2, 1.5, 0.9])
     with r3_1:
         if not df_all.empty:
-            top = df_all.sort_values("Valoare_EUR", ascending=False).head(8)
-            fig_top = go.Figure(go.Bar(x=top["Simbol"], y=top["Valoare_EUR"], marker_color=["#38BDF8" if p=="XTB" else "#F97316" for p in top["Platformă"]], text=[f"€{v:.0f}" for v in top["Valoare_EUR"]], textposition="outside"))
-            fig_top.update_layout(title="TOP 8 DEȚINERI (€)", paper_bgcolor="#0F172A", plot_bgcolor="#0F172A", font_color="#F8FAFC", height=300, margin=dict(l=15,r=15,t=40,b=15), xaxis=dict(showgrid=False), yaxis=dict(gridcolor="#1E293B", tickprefix="€"))
+            top = df_all.sort_values("Valoare_EUR", ascending=False).head(7)
+            fig_top = go.Figure(go.Bar(
+                y=top["Simbol"][::-1], x=top["Valoare_EUR"][::-1], orientation="h",
+                marker=dict(color=["#00F3FF" if p=="XTB" else "#FF007F" for p in top["Platformă"][::-1]]),
+                text=[f"€{v:.0f}" for v in top["Valoare_EUR"][::-1]], textposition="outside"
+            ))
+            fig_top.update_layout(title="TOP NODURI PORTOFOLIU", paper_bgcolor="rgba(10,18,38,0.65)", plot_bgcolor="rgba(5,8,17,0.4)", font_color="#E0F2FE", height=300, margin=dict(l=15,r=35,t=40,b=15), xaxis=dict(gridcolor="rgba(0,243,255,0.1)", tickprefix="€"), yaxis=dict(showgrid=False))
             st.plotly_chart(fig_top, use_container_width=True)
 
     with r3_2:
-        st.markdown("**POZIȚII ACTIVE**")
+        st.markdown('<div class="section-tag">MATRICE POZIȚII ACTIVE</div>', unsafe_allow_html=True)
         if not df_all.empty:
             disp = df_all[["Platformă", "Instrument", "Simbol", "Cantitate", "Valoare_EUR", "Profit_EUR"]].sort_values("Valoare_EUR", ascending=False).copy()
             disp["Valoare_EUR"] = disp["Valoare_EUR"].map("€ {:,.2f}".format)
@@ -199,9 +280,19 @@ if has_data:
 
     with r3_3:
         pct = (v_xtb / v_tot * 100) if v_tot > 0 else 0
-        fig_sp = go.Figure(go.Pie(labels=["XTB", "Kraken"], values=[v_xtb, v_krk], hole=0.75, marker=dict(colors=["#38BDF8", "#F97316"]), textinfo="none"))
-        fig_sp.update_layout(title="XTB vs KRAKEN", paper_bgcolor="#0F172A", font_color="#F8FAFC", height=300, margin=dict(l=10,r=10,t=40,b=10), legend=dict(orientation="h", y=-0.1), annotations=[dict(text=f"{pct:.0f}%<br>XTB", x=0.5, y=0.5, font_size=18, font_color="#38BDF8", showarrow=False)])
-        st.plotly_chart(fig_sp, use_container_width=True)
+        fig_g = go.Figure(go.Indicator(
+            mode="gauge+number", value=pct, number={"suffix": "%", "font": {"color": "#00F3FF", "size": 30}},
+            title={"text": "BALANȚĂ XTB / KRAKEN", "font": {"color": "#E0F2FE", "size": 13}},
+            gauge={
+                "axis": {"range":, "tickcolor": "#7DD3FC"},
+                "bar": {"color": "#00F3FF"},
+                "bgcolor": "rgba(5,8,17,0.8)",
+                "borderwidth": 1, "bordercolor": "#FF007F",
+                "steps": [{"range":, "color": "rgba(255, 0, 127, 0.2)"}]
+            }
+        ))
+        fig_g.update_layout(paper_bgcolor="rgba(10,18,38,0.65)", font_color="#E0F2FE", height=300, margin=dict(l=20,r=20,t=45,b=15))
+        st.plotly_chart(fig_g, use_container_width=True)
 
 else:
-    st.info("👈 Încarcă arhiva `.zip` (sau fișierele `.csv` / `.xlsx`) din XTB și Kraken în meniul din stânga. După încărcare, datele vor rămâne salvate automat.")
+    st.info("💠 Inițializează sistemul încărcând arhiva `.zip` din panoul lateral stâng.")
