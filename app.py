@@ -7,26 +7,42 @@ import yfinance as yf
 
 st.set_page_config(page_title="NEXUS LIVE // XTB & Kraken HUD", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
 
-st.markdown("""
-<style>
-@import url('https://googleapis.com');
-.stApp { background: radial-gradient(circle at 15% 10%, #0D1B38 0%, #060911 55%, #030508 100%); color: #E2E8F0 !important; font-family: 'Inter', sans-serif; }
-header[data-testid="stHeader"] { background: rgba(6, 9, 17, 0.85); }
-.hud-box { background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(8, 12, 24, 0.95) 100%); border: 1px solid rgba(0, 243, 255, 0.32); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); padding: 14px 18px; box-shadow: 0 0 20px rgba(0, 243, 255, 0.08); }
-.hud-orange { border-left: 3px solid #FF5722; }
-.hud-cyan { border-left: 3px solid #00F3FF; }
-.hud-green { border-left: 3px solid #00FF66; }
-.hud-title { font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: #94A3B8; letter-spacing: 1.2px; text-transform: uppercase; margin-bottom: 6px; }
-.hud-val { font-family: 'JetBrains Mono', monospace; font-size: 1.55rem; font-weight: 700; color: #FFFFFF; text-shadow: 0 0 12px rgba(0, 243, 255, 0.45); }
-.hud-sub { font-size: 0.78rem; color: #64748B; margin-top: 4px; }
-.seg-bar { display: flex; width: 100%; height: 12px; background: #0B1120; border-radius: 4px; overflow: hidden; margin: 10px 0; border: 1px solid rgba(0, 243, 255, 0.25); }
-div.stButton > button { background: linear-gradient(90deg, rgba(0, 243, 255, 0.12) 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-family: 'Orbitron', sans-serif !important; font-size: 0.75rem !important; letter-spacing: 1px; border: 1px solid rgba(0, 243, 255, 0.35) !important; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); padding: 0.55rem 0.8rem !important; }
-div.stButton > button:hover { border-color: #FF5722 !important; color: #FFFFFF !important; box-shadow: 0 0 18px rgba(255, 87, 34, 0.4); }
-</style>
-""", unsafe_allow_html=True)
-
 DATA_DIR = "saved_portfolio"
 os.makedirs(DATA_DIR, exist_ok=True)
+
+THEMES = {
+    "⚡ Quantum Cyan & Orange": {"bg": "radial-gradient(circle at 15% 10%, #0D1B38 0%, #060911 55%, #030508 100%)", "c1": "#00F3FF", "c2": "#FF5722", "c3": "#00FF66"},
+    "🟠 Kraken Pro Terminal": {"bg": "#0B0E14", "c1": "#FF5722", "c2": "#00C805", "c3": "#38BDF8"},
+    "🟢 Matrix Cyber Green": {"bg": "radial-gradient(circle at 20% 10%, #062114 0%, #030A06 60%, #010402 100%)", "c1": "#00FF66", "c2": "#10B981", "c3": "#34D399"},
+    "🟣 Cyberpunk Neon": {"bg": "radial-gradient(circle at 15% 10%, #240B36 0%, #0B0514 60%, #05020A 100%)", "c1": "#FF007F", "c2": "#00F3FF", "c3": "#A855F7"},
+}
+
+if "theme_name" not in st.session_state: st.session_state.theme_name = "⚡ Quantum Cyan & Orange"
+if "hud_shape" not in st.session_state: st.session_state.hud_shape = "Colțuri Teșite (Sci-Fi)"
+if "tab" not in st.session_state: st.session_state.tab = "ALL"
+
+th = THEMES[st.session_state.theme_name]
+clip_css = "clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));" if "Teșite" in st.session_state.hud_shape else "border-radius: 10px;"
+btn_clip = "clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);" if "Teșite" in st.session_state.hud_shape else "border-radius: 8px;"
+
+st.markdown(f"""
+<style>
+@import url('https://googleapis.com');
+.stApp {{ background: {th['bg']}; color: #E2E8F0 !important; font-family: 'Inter', sans-serif; }}
+header[data-testid="stHeader"] {{ background: rgba(6, 9, 17, 0.85); }}
+.hud-box {{ background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(8, 12, 24, 0.95) 100%); border: 1px solid {th['c1']}55; {clip_css} padding: 14px 18px; box-shadow: 0 0 20px {th['c1']}18; }}
+.hud-orange {{ border-left: 3px solid {th['c2']}; }}
+.hud-cyan {{ border-left: 3px solid {th['c1']}; }}
+.hud-green {{ border-left: 3px solid {th['c3']}; }}
+.hud-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: #94A3B8; letter-spacing: 1.2px; text-transform: uppercase; margin-bottom: 6px; }}
+.hud-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.55rem; font-weight: 700; color: #FFFFFF; text-shadow: 0 0 12px {th['c1']}70; }}
+.hud-sub {{ font-size: 0.78rem; color: #64748B; margin-top: 4px; }}
+.seg-bar {{ display: flex; width: 100%; height: 12px; background: #0B1120; border-radius: 4px; overflow: hidden; margin: 10px 0; border: 1px solid {th['c1']}40; }}
+div.stButton > button, div[data-testid="stPopover"] > button {{ background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-family: 'Orbitron', sans-serif !important; font-size: 0.74rem !important; letter-spacing: 1px; border: 1px solid {th['c1']}55 !important; {btn_clip} padding: 0.55rem 0.8rem !important; }}
+div.stButton > button:hover, div[data-testid="stPopover"] > button:hover {{ border-color: {th['c2']} !important; color: #FFFFFF !important; box-shadow: 0 0 18px {th['c2']}60; }}
+div[data-testid="stPopover"] svg {{ display: none !important; }}
+</style>
+""", unsafe_allow_html=True)
 
 @st.cache_data(ttl=600)
 def get_market_pulse():
@@ -126,7 +142,6 @@ def load_saved():
         return tuple(pd.read_pickle(f"{DATA_DIR}/{n}.pkl") if os.path.exists(f"{DATA_DIR}/{n}.pkl") else pd.DataFrame() for n in ["xo", "xc", "xcl", "kp", "km"])
     return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
 
-if "tab" not in st.session_state: st.session_state.tab = "ALL"
 df_xo, df_xc, df_xcl, df_kp, df_km = load_saved()
 has_data = not df_xo.empty or not df_kp.empty
 pulse = get_market_pulse()
@@ -146,19 +161,32 @@ now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
 r1_1, r1_2, r1_3, r1_4, r1_5 = st.columns((1.6, 1, 1, 1, 1))
 with r1_1:
     sp_v, sp_c = pulse["S&P 500"]; nq_v, nq_c = pulse["NASDAQ"]; vx_v, vx_c = pulse["VIX"]
-    st.markdown(f'<div class="hud-box hud-cyan" style="padding:10px 14px;"><div style="display:flex; justify-content:space-between; font-size:0.75rem; border-bottom:1px solid #1E293B; padding-bottom:6px; margin-bottom:6px;"><span><b>S&P 500</b><br><span style="color:#00F3FF">{sp_v:,.1f}</span> <span style="color:{"#00FF66" if sp_c>=0 else "#FF5722"}">({sp_c:+.2f}%)</span></span><span><b>NASDAQ</b><br><span style="color:#00F3FF">{nq_v:,.1f}</span> <span style="color:{"#00FF66" if nq_c>=0 else "#FF5722"}">({nq_c:+.2f}%)</span></span><span><b>VIX</b><br><span style="color:#00F3FF">{vx_v:.2f}</span> <span style="color:{"#FF5722" if vx_c>=0 else "#00FF66"}">({vx_c:+.2f}%)</span></span></div><div style="font-size:0.74rem; color:#94A3B8;">🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> &nbsp;•&nbsp; <span style="color:#00FF66">● CRYPTO LIVE</span></div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="hud-box hud-cyan" style="padding:10px 14px;"><div style="display:flex; justify-content:space-between; font-size:0.75rem; border-bottom:1px solid #1E293B; padding-bottom:6px; margin-bottom:6px;"><span><b>S&P 500</b><br><span style="color:{th["c1"]}">{sp_v:,.1f}</span> <span style="color:{"#00FF66" if sp_c>=0 else "#FF5722"}">({sp_c:+.2f}%)</span></span><span><b>NASDAQ</b><br><span style="color:{th["c1"]}">{nq_v:,.1f}</span> <span style="color:{"#00FF66" if nq_c>=0 else "#FF5722"}">({nq_c:+.2f}%)</span></span><span><b>VIX</b><br><span style="color:{th["c1"]}">{vx_v:.2f}</span> <span style="color:{"#FF5722" if vx_c>=0 else "#00FF66"}">({vx_c:+.2f}%)</span></span></div><div style="font-size:0.74rem; color:#94A3B8;">🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> &nbsp;•&nbsp; <span style="color:#00FF66">● CRYPTO LIVE</span></div></div>', unsafe_allow_html=True)
 
-r1_2.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">DEPOZIT TOTAL</div><div class="hud-val" style="color:#00F3FF">{tot_dep:,.2f} €</div><div class="hud-sub">XTB + Kraken</div></div>', unsafe_allow_html=True)
-r1_3.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">RETRAGERE</div><div class="hud-val" style="color:#FF5722">{tot_with:,.2f} €</div><div class="hud-sub">XTB + Kraken</div></div>', unsafe_allow_html=True)
+r1_2.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">DEPOZIT TOTAL</div><div class="hud-val" style="color:{th["c1"]}">{tot_dep:,.2f} €</div><div class="hud-sub">XTB + Kraken</div></div>', unsafe_allow_html=True)
+r1_3.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">RETRAGERE</div><div class="hud-val" style="color:{th["c2"]}">{tot_with:,.2f} €</div><div class="hud-sub">XTB + Kraken</div></div>', unsafe_allow_html=True)
 r1_4.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">INVESTIT NET</div><div class="hud-val" style="color:#38BDF8">{net_inv:,.2f} €</div><div class="hud-sub">Capital Activ</div></div>', unsafe_allow_html=True)
 r1_5.markdown(f'<div class="hud-box hud-green"><div class="hud-title">PROFIT / P&L NET</div><div class="hud-val" style="color:{"#00FF66" if net_prof>=0 else "#FF5722"}">{net_prof:+,.2f} €</div><div class="hud-sub">Valoare: {v_tot:,.2f} €</div></div>', unsafe_allow_html=True)
 
 st.write("")
-b1, b2, b3, b4 = st.columns(4)
-if b1.button("🌐 Portofoliu Consolidat", use_container_width=True): st.session_state.tab = "ALL"
-if b2.button("🔵 Portofoliu XTB", use_container_width=True): st.session_state.tab = "XTB"
-if b3.button("🟠 Portofoliu Kraken", use_container_width=True): st.session_state.tab = "KRK"
-if b4.button("📥 Importă Fișiere (.ZIP)", use_container_width=True): st.session_state.tab = "IMP"
+b1, b2, b3, b4, b5 = st.columns((1.15, 1.15, 1.15, 1.15, 0.22))
+if b1.button("🌐 Consolidat", use_container_width=True): st.session_state.tab = "ALL"
+if b2.button("🔵 XTB", use_container_width=True): st.session_state.tab = "XTB"
+if b3.button("🟠 Kraken", use_container_width=True): st.session_state.tab = "KRK"
+if b4.button("📥 Import ZIP", use_container_width=True): st.session_state.tab = "IMP"
+with b5:
+    with st.popover("⚙️", use_container_width=True):
+        st.markdown("**🎨 Personalizare Design**")
+        new_th = st.selectbox("Temă Culori", list(THEMES.keys()), index=list(THEMES.keys()).index(st.session_state.theme_name))
+        new_sh = st.radio("Stil Carduri", ["Colțuri Teșite (Sci-Fi)", "Colțuri Rotunjite (Modern)"], index=0 if "Teșite" in st.session_state.hud_shape else 1)
+        if new_th != st.session_state.theme_name or new_sh != st.session_state.hud_shape:
+            st.session_state.theme_name = new_th
+            st.session_state.hud_shape = new_sh
+            st.rerun()
+        st.markdown("---")
+        if st.button("🔄 Refresh Prețuri Live", use_container_width=True):
+            st.cache_data.clear(); st.rerun()
+
 st.write("")
 
 if st.session_state.tab == "IMP" or not has_data:
@@ -166,7 +194,7 @@ if st.session_state.tab == "IMP" or not has_data:
     files = st.file_uploader("Încarcă rapoartele XTB și Kraken", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
     if files:
         save_and_load(files)
-        st.success("✅ Date salvate permanent! Apasă pe 'Portofoliu Consolidat'.")
+        st.success("✅ Date salvate permanent! Apasă pe 'Consolidat'.")
     if has_data and st.button("🗑️ Șterge datele salvate"):
         for fn in os.listdir(DATA_DIR): os.remove(os.path.join(DATA_DIR, fn))
         st.rerun()
@@ -184,14 +212,14 @@ else:
     s_p, e_p, c_p, o_p = v_stk/tot_tab*100, v_etf/tot_tab*100, v_cry/tot_tab*100, v_oth/tot_tab*100
 
     r3_1, r3_2 = st.columns(2)
-    r3_1.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">DISTRIBUȚIE PE PLATFORME</div><div class="seg-bar"><div style="width:{p_xtb}%; background:#00F3FF;"></div><div style="width:{p_krk}%; background:#FF5722;"></div></div><div style="font-size:0.82rem;"><span style="color:#00F3FF">●</span> <b>XTB {p_xtb:.1f}%</b> ({v_xtb:,.0f} €) &nbsp;&nbsp; <span style="color:#FF5722">●</span> <b>Kraken {p_krk:.1f}%</b> ({v_krk:,.0f} €)</div></div>', unsafe_allow_html=True)
-    r3_2.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">DISTRIBUȚIE PE CLASE DE ACTIVE</div><div class="seg-bar"><div style="width:{s_p}%; background:#00FF66;"></div><div style="width:{e_p}%; background:#00F3FF;"></div><div style="width:{c_p}%; background:#FF5722;"></div><div style="width:{o_p}%; background:#A855F7;"></div></div><div style="font-size:0.8rem;"><span style="color:#00FF66">●</span> Acțiuni {s_p:.1f}% &nbsp; <span style="color:#00F3FF">●</span> ETF {e_p:.1f}% &nbsp; <span style="color:#FF5722">●</span> Crypto {c_p:.1f}% &nbsp; <span style="color:#A855F7">●</span> ETC/Fiat {o_p:.1f}%</div></div>', unsafe_allow_html=True)
+    r3_1.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">DISTRIBUȚIE PE PLATFORME</div><div class="seg-bar"><div style="width:{p_xtb}%; background:{th["c1"]};"></div><div style="width:{p_krk}%; background:{th["c2"]};"></div></div><div style="font-size:0.82rem;"><span style="color:{th["c1"]}">●</span> <b>XTB {p_xtb:.1f}%</b> ({v_xtb:,.0f} €) &nbsp;&nbsp; <span style="color:{th["c2"]}">●</span> <b>Kraken {p_krk:.1f}%</b> ({v_krk:,.0f} €)</div></div>', unsafe_allow_html=True)
+    r3_2.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">DISTRIBUȚIE PE CLASE DE ACTIVE</div><div class="seg-bar"><div style="width:{s_p}%; background:#00FF66;"></div><div style="width:{e_p}%; background:{th["c1"]};"></div><div style="width:{c_p}%; background:{th["c2"]};"></div><div style="width:{o_p}%; background:#A855F7;"></div></div><div style="font-size:0.8rem;"><span style="color:#00FF66">●</span> Acțiuni {s_p:.1f}% &nbsp; <span style="color:{th["c1"]}">●</span> ETF {e_p:.1f}% &nbsp; <span style="color:{th["c2"]}">●</span> Crypto {c_p:.1f}% &nbsp; <span style="color:#A855F7">●</span> ETC/Fiat {o_p:.1f}%</div></div>', unsafe_allow_html=True)
 
     st.write("")
     r4_1, r4_2, r4_3 = st.columns(3)
     r4_1.markdown(f'<div class="hud-box hud-green"><div class="hud-title">💰 DIVIDENDE NETE ÎNCASATE (XTB)</div><div class="hud-val" style="color:#00FF66">{div_net:,.2f} €</div><div class="hud-sub">Total istoric net după impozit</div></div>', unsafe_allow_html=True)
-    r4_2.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">📈 ESTIMARE DIVIDENDE / AN (XTB)</div><div class="hud-val" style="color:#00F3FF">~{div_net*1.15:,.2f} €</div><div class="hud-sub">Proiecție anuală estimată</div></div>', unsafe_allow_html=True)
-    r4_3.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">⚡ RECOMPENSE STAKING / EARN (KRAKEN)</div><div class="hud-val" style="color:#FF5722">{staking_eur:,.2f} €</div><div class="hud-sub">Valoare live monede primite gratuit</div></div>', unsafe_allow_html=True)
+    r4_2.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">📈 ESTIMARE DIVIDENDE / AN (XTB)</div><div class="hud-val" style="color:{th["c1"]}">~{div_net*1.15:,.2f} €</div><div class="hud-sub">Proiecție anuală estimată</div></div>', unsafe_allow_html=True)
+    r4_3.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">⚡ RECOMPENSE STAKING / EARN (KRAKEN)</div><div class="hud-val" style="color:{th["c2"]}">{staking_eur:,.2f} €</div><div class="hud-sub">Valoare live monede primite gratuit</div></div>', unsafe_allow_html=True)
 
     st.write("")
     r5_1, r5_2 = st.columns((1.4, 1))
