@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import plotly.express as px
 
 st.title("📊 Dashboard")
 
@@ -12,50 +13,67 @@ c4.metric("Staking", "37 €")
 
 st.divider()
 
-date = pd.DataFrame({
-    "Portofoliu":[
-        12000,
-        12500,
-        12800,
-        13300,
-        14000,
-        14500,
-        15000,
-        15800,
-        16900,
-        17600,
-        18420
+grafic = pd.DataFrame({
+    "Luna": [
+        "Ian","Feb","Mar","Apr","Mai",
+        "Iun","Iul","Aug","Sep","Oct","Noi"
+    ],
+    "Valoare": [
+        12000,12300,12700,12900,13600,
+        14200,15000,16100,17000,17900,18420
     ]
 })
 
-st.subheader("Evoluția portofoliului")
+fig = px.line(
+    grafic,
+    x="Luna",
+    y="Valoare",
+    markers=True
+)
 
-st.line_chart(date)
+st.plotly_chart(
+    fig,
+    use_container_width=True
+)
 
 st.divider()
 
-st.subheader("Active principale")
+c1, c2 = st.columns(2)
 
-st.dataframe(
-    {
-        "Ticker":[
-            "VWCE.DE",
-            "SXR8.DE",
-            "VBTC.DE",
-            "VETH.DE"
+with c1:
+
+    fig2 = px.pie(
+        values=[52,28,12,8],
+        names=[
+            "ETF-uri",
+            "Acțiuni",
+            "Crypto",
+            "Aur"
         ],
-        "Valoare":[
-            5200,
-            3800,
-            1450,
-            900
-        ],
-        "Randament":[
-            "+14%",
-            "+11%",
-            "+22%",
-            "+18%"
-        ]
-    },
-    use_container_width=True
-)
+        hole=0.5
+    )
+
+    st.plotly_chart(
+        fig2,
+        use_container_width=True
+    )
+
+with c2:
+
+    st.subheader("Top dețineri")
+
+    st.dataframe(
+        {
+            "Ticker":[
+                "VWCE.DE",
+                "SXR8.DE",
+                "VBTC.DE"
+            ],
+            "Valoare (€)":[
+                5200,
+                3800,
+                1450
+            ]
+        },
+        use_container_width=True
+    )
