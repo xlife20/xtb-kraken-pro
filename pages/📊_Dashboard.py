@@ -19,8 +19,17 @@ grafic = pd.DataFrame({
         "Iun","Iul","Aug","Sep","Oct","Noi"
     ],
     "Valoare": [
-        12000,12300,12700,12900,13600,
-        14200,15000,16100,17000,17900,18420
+        12000,
+        12300,
+        12700,
+        12900,
+        13600,
+        14200,
+        15000,
+        16100,
+        17000,
+        17900,
+        18420
     ]
 })
 
@@ -28,7 +37,8 @@ fig = px.line(
     grafic,
     x="Luna",
     y="Valoare",
-    markers=True
+    markers=True,
+    title="Evoluția portofoliului"
 )
 
 st.plotly_chart(
@@ -38,19 +48,25 @@ st.plotly_chart(
 
 st.divider()
 
-c1, c2 = st.columns(2)
+col1, col2 = st.columns(2)
 
-with c1:
+with col1:
 
     fig2 = px.pie(
-        values=[52,28,12,8],
         names=[
             "ETF-uri",
             "Acțiuni",
             "Crypto",
             "Aur"
         ],
-        hole=0.5
+        values=[
+            52,
+            28,
+            12,
+            8
+        ],
+        hole=0.5,
+        title="Alocare portofoliu"
     )
 
     st.plotly_chart(
@@ -58,7 +74,7 @@ with c1:
         use_container_width=True
     )
 
-with c2:
+with col2:
 
     st.subheader("Top dețineri")
 
@@ -67,12 +83,20 @@ with c2:
             "Ticker":[
                 "VWCE.DE",
                 "SXR8.DE",
-                "VBTC.DE"
+                "VBTC.DE",
+                "VETH.DE"
             ],
             "Valoare (€)":[
                 5200,
                 3800,
-                1450
+                1450,
+                900
+            ],
+            "Randament":[
+                "+14%",
+                "+11%",
+                "+22%",
+                "+18%"
             ]
         },
         use_container_width=True
