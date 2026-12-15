@@ -284,11 +284,11 @@ if has_data:
             mode="gauge+number", value=pct, number={"suffix": "%", "font": {"color": "#00F3FF", "size": 30}},
             title={"text": "BALANȚĂ XTB / KRAKEN", "font": {"color": "#E0F2FE", "size": 13}},
             gauge={
-                "axis": {"range":, "tickcolor": "#7DD3FC"},
+                "axis": {"range": (0, 100), "tickcolor": "#7DD3FC"},
                 "bar": {"color": "#00F3FF"},
                 "bgcolor": "rgba(5,8,17,0.8)",
                 "borderwidth": 1, "bordercolor": "#FF007F",
-                "steps": [{"range":, "color": "rgba(255, 0, 127, 0.2)"}]
+                 "steps": [{"range": (0, 100), "color": "rgba(255, 0, 127, 0.2)"}]
             }
         ))
         fig_g.update_layout(paper_bgcolor="rgba(10,18,38,0.65)", font_color="#E0F2FE", height=300, margin=dict(l=20,r=20,t=45,b=15))
