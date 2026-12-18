@@ -62,6 +62,8 @@ if not df_kp.empty:
             owned_avg[sk] = float(r_k["Pret_Mediu"])
 
 all_owned = set(owned_avg.keys()) | kraken_owned
+sync_badge = "☁️ GITHUB SYNC ON" if "GITHUB_TOKEN" in st.secrets else "⚠️ LOCAL ONLY"
+
 now_es = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M")
 now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
 
