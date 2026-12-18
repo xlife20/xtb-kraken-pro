@@ -12,7 +12,7 @@ DATA_DIR = "saved_portfolio"
 os.makedirs(DATA_DIR, exist_ok=True)
 
 REPO = "xlife20/xtb-kraken-pro"
-GH_API = "https://github.com" + REPO + "/contents/data/"
+GH_API = "https://" + "api.github" + ".com/repos/" + REPO + "/contents/data/"
 DEFAULT_WATCHLIST = ["ABEA.DE", "CAT.US", "ARE.US", "LYB.US", "GLAD.US", "NVO.US", "RHM.DE", "VETH.DE", "UNH.US", "O.US", "BTC-EUR", "ETH-EUR", "SOL-EUR"]
 
 def gh_save_json(filename, data_obj):
