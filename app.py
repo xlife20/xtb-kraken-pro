@@ -38,19 +38,26 @@ df_xo = pd.DataFrame(xtb_list) if xtb_list else pd.DataFrame()
 df_kp = pd.DataFrame(kp_list) if kp_list else pd.DataFrame()
 
 owned_avg = {}
+xtb_syms = list()
 if not df_xo.empty:
     for sym_g, grp in df_xo.groupby("Simbol"):
+        s_clean = str(sym_g).strip().upper()
+        if s_clean:
+            xtb_syms.append(s_clean)
         tot_q = grp["Cantitate"].sum()
         if tot_q > 0 and "Pret_Mediu" in grp.columns and grp["Pret_Mediu"].sum() > 0:
-            owned_avg[str(sym_g).strip()] = round((grp["Cantitate"] * grp["Pret_Mediu"]).sum() / tot_q, 2)
+            owned_avg[s_clean] = round((grp["Cantitate"] * grp["Pret_Mediu"]).sum() / tot_q, 2)
         elif tot_q > 0:
-            owned_avg[str(sym_g).strip()] = round(grp["Valoare_EUR"].sum() / tot_q, 2)
+            owned_avg[s_clean] = round(grp["Valoare_EUR"].sum() / tot_q, 2)
 
 kraken_owned = set()
+krk_syms = list()
 if not df_kp.empty:
     for _, r_k in df_kp.iterrows():
-        sk = str(r_k["Simbol"]).strip()
-        kraken_owned.add(sk)
+        sk = str(r_k["Simbol"]).strip().upper()
+        if sk:
+            kraken_owned.add(sk)
+            krk_syms.append(sk)
         if "Pret_Mediu" in r_k and float(r_k["Pret_Mediu"]) > 0:
             owned_avg[sk] = float(r_k["Pret_Mediu"])
 
@@ -93,13 +100,31 @@ if st.session_state.tab == "WL":
             gh_save_json("watchlist.json", st.session_state.watchlist)
             st.rerun()
 
-    only_open = st.checkbox("🟢 Filtrează DOAR piețele deschise acum", value=False)
-    wl_filtered = [t for t in st.session_state.watchlist if (not only_open or is_market_open(t))]
+    f1, f2, f3, f4 = st.columns(4)
+    only_open = f1.checkbox("🟢 Piețe Deschise Acum", value=False)
+    sel_wl = f2.checkbox("🎯 Portofoliu Nou", value=False)
+    sel_xtb = f3.checkbox("💼 Portofoliu XTB", value=False)
+    sel_krk = f4.checkbox("🪙 Portofoliu Kraken", value=False)
+
+    base_list = list()
+    if not sel_wl and not sel_xtb and not sel_krk:
+        base_list = list(dict.fromkeys(st.session_state.watchlist + xtb_syms + krk_syms))
+    else:
+        if sel_wl:
+            base_list += st.session_state.watchlist
+        if sel_xtb:
+            base_list += xtb_syms
+        if sel_krk:
+            base_list += krk_syms
+        base_list = list(dict.fromkeys(base_list))
+
+    wl_filtered = [t for t in base_list if (not only_open or is_market_open(t))]
     if not wl_filtered:
-        wl_filtered = st.session_state.watchlist
+        st.warning("Nicio piață deschisă în selecția curentă. Se afișează lista completă selectată.")
+        wl_filtered = base_list if base_list else st.session_state.watchlist
 
     s1, s2, s3 = st.columns((2, 1, 1))
-    tk = s1.selectbox("Analizează activul din Portofoliul Nou:", wl_filtered)
+    tk = s1.selectbox(f"Analizează activul ({len(wl_filtered)} disponibile):", wl_filtered)
     tf = s2.selectbox("Interval:", ["1d", "1wk"], format_func=lambda x: "Zilnic (1D)" if x == "1d" else "Săptămânal (1W)")
     bud = s3.number_input("Buget pe tranșă (€):", 10.0, 100000.0, 100.0, 10.0)
 
@@ -131,7 +156,7 @@ if st.session_state.tab == "WL":
 
         st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Deschis | 🔴 Deținut + Închis | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
         rows, colors = list(), list()
-        for x in wl_filtered[:20]:
+        for x in wl_filtered:
             d = analyze(x, tf)
             if d:
                 sym_d = d["sym"]
@@ -193,3 +218,4 @@ elif st.session_state.tab == "IMP":
     if files and st.button("🚀 Procesează și Salvează Permanent pe GitHub", use_container_width=True):
         load_files(files)
         st.rerun()
+
