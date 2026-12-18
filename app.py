@@ -206,6 +206,7 @@ if st.session_state.tab == "WL":
 
         st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Deschis | 🔴 Deținut + Închis | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
         rows, colors, sma_colors = list(), list(), list()
+        idx = 1
         for x in wl_filtered:
             d = analyzed_map.get(x)
             if d:
@@ -218,6 +219,7 @@ if st.session_state.tab == "WL":
                 avg_str = f"{avg_p} {d['ccy']}" if avg_p > 0 else ("Kraken" if sym_d in kraken_owned else "-")
                 pnl_pct = f"{((d['cur'] - avg_p) / avg_p) * 100:+.2f}%" if avg_p > 0 else "-"
                 rows.append({
+                    "#": idx,
                     "Logo": get_logo_url(sym_d),
                     "Ticker": sym_d,
                     "Preț Mediu": avg_str,
@@ -232,6 +234,7 @@ if st.session_state.tab == "WL":
                     "Limit 2": f"{d['l2']} {d['ccy']}",
                     "Verdict": d["sig"]
                 })
+                idx += 1
         if rows:
             df_tbl = pd.DataFrame(rows)
             styler = df_tbl.style.apply(lambda s: [f"color: {c}; font-weight: 700;" for c in colors], subset=["Ticker"])
@@ -240,6 +243,7 @@ if st.session_state.tab == "WL":
             st.dataframe(
                 styler,
                 column_config={
+                    "#": st.column_config.NumberColumn("#", width="small", pinned=True),
                     "Logo": st.column_config.ImageColumn("Logo", width="small", pinned=True),
                     "Ticker": st.column_config.TextColumn("Ticker", pinned=True),
                 },
@@ -280,4 +284,14 @@ elif st.session_state.tab == "IMP":
     files = st.file_uploader("Încarcă rapoarte XTB (.zip/.xlsx) și/sau Kraken (.csv)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
     if files and st.button("🚀 Procesează și Salvează Permanent pe GitHub", use_container_width=True):
         load_files(files)
+        st.rerun()
+
+    st.markdown("---")
+    st.markdown('<div class="t-sm">🗑️ CURĂȚARE / RESETARE DATE SALVATE</div>', unsafe_allow_html=True)
+    d1, d2 = st.columns(2)
+    if d1.button("🗑️ Șterge toate datele XTB", use_container_width=True):
+        gh_save_json("xtb_data.json", list())
+        st.rerun()
+    if d2.button("🗑️ Șterge toate datele Kraken", use_container_width=True):
+        gh_save_json("kraken_data.json", list())
         st.rerun()
