@@ -200,12 +200,9 @@ def style_rsi_col(s):
             res.append("color: #E2E8F0;")
     return res
 
+@st.cache_data(ttl=86400)
 def get_logo_url(sym):
     s = normalize_sym(sym)
-    if "-EUR" in s or "-USD" in s:
-        coin = s.split("-")[0].lower()
-        return "https://" + "assets.coincap.io/assets/icons/" + coin + "@2x.png"
-    
     brand_domains = {
         "VWCE.DE": "vanguard.com", "VGWE.DE": "vanguard.com", "VUSA.DE": "vanguard.com",
         "VETH.DE": "vaneck.com", "VBTC.DE": "vaneck.com", "VSOL.DE": "vaneck.com", "VDOT.DE": "vaneck.com",
@@ -216,13 +213,23 @@ def get_logo_url(sym):
         "O.US": "realtyincome.com", "VICI.US": "viciproperties.com", "LYB.US": "lyondellbasell.com",
         "CAT.US": "caterpillar.com", "ARE.US": "are.com", "GLAD.US": "gladstonecapital.com",
         "UNH.US": "unitedhealthgroup.com", "AAPL.US": "apple.com", "MSFT.US": "microsoft.com",
-        "NVDA.US": "nvidia.com", "AMZN.US": "amazon.com", "META.US": "meta.com", "TSLA.US": "tesla.com"
+        "NVDA.US": "nvidia.com", "AMZN.US": "amazon.com", "META.US": "meta.com", "TSLA.US": "tesla.com",
+        "BTC-EUR": "bitcoin.org", "ETH-EUR": "ethereum.org", "SOL-EUR": "solana.com",
+        "XRP-EUR": "ripple.com", "ADA-EUR": "cardano.org", "DOGE-EUR": "dogecoin.com"
     }
-    if s in brand_domains:
-        return "https://" + "https://clearbit.com" + brand_domains[s]
-    
-    base = s.split(".")[0].upper()
-    return "https://" + "https://financialmodelingprep.com" + base + ".png"
+    domain = brand_domains.get(s)
+    if not domain:
+        base = s.split(".")[0].split("-")[0].lower()
+        domain = base + ".com"
+    try:
+        url = "https://" + "https://google.com" + domain + "&sz=64"
+        r = requests.get(url, timeout=3)
+        if r.status_code == 200 and len(r.content) > 100:
+            b64 = base64.b64encode(r.content).decode("utf-8")
+            return "data:image/png;base64," + b64
+    except Exception:
+        pass
+    return None
 
 def load_files(files):
     xo, kp, items = list(), list(), list()
