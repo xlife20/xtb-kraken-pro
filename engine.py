@@ -195,9 +195,9 @@ def get_logo_url(sym):
     s = normalize_sym(sym)
     if "-EUR" in s or "-USD" in s:
         coin = s.split("-")[0].lower()
-        return f"https://coincap.io{coin}@2x.png"
+        return "https://coincap.io" + coin + "@2x.png"
     base = s.split(".")[0].upper()
-    return f"https://financialmodelingprep.com{base}.png"
+    return "https://financialmodelingprep.com" + base + ".png"
 
 def load_files(files):
     xo, kp, items = list(), list(), list()
