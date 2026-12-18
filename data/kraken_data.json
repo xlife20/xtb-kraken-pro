@@ -1,0 +1,42 @@
+[
+  {
+    "Moned\u0103": "ETH",
+    "Simbol": "ETH-EUR",
+    "Cantitate": 0.046411,
+    "Pret_Mediu": 1406.13,
+    "Valoare_EUR": 62.11,
+    "Profit_EUR": -3.15
+  },
+  {
+    "Moned\u0103": "SOL",
+    "Simbol": "SOL-EUR",
+    "Cantitate": 1.000066,
+    "Pret_Mediu": 57.33,
+    "Valoare_EUR": 51.46,
+    "Profit_EUR": -5.88
+  },
+  {
+    "Moned\u0103": "USDC",
+    "Simbol": "USDC-EUR",
+    "Cantitate": 10.841,
+    "Pret_Mediu": 0.0,
+    "Valoare_EUR": 10.13,
+    "Profit_EUR": 0.0
+  },
+  {
+    "Moned\u0103": "BTC",
+    "Simbol": "BTC-EUR",
+    "Cantitate": 0.004642,
+    "Pret_Mediu": 47540.53,
+    "Valoare_EUR": 192.04,
+    "Profit_EUR": -28.64
+  },
+  {
+    "Moned\u0103": "XRP",
+    "Simbol": "XRP-EUR",
+    "Cantitate": 51.0,
+    "Pret_Mediu": 0.77,
+    "Valoare_EUR": 36.02,
+    "Profit_EUR": -3.39
+  }
+]
