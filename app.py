@@ -84,6 +84,7 @@ if b4.button("📥 Import Rapoarte", use_container_width=True):
 if b5.button("🔄", use_container_width=True):
     st.cache_data.clear()
     st.rerun()
+
 if st.session_state.tab == "WL":
     with st.expander("➕ Gestionează lista ta de 10–20 active (Se salvează automat pe GitHub)", expanded=False):
         a1, a2, a3 = st.columns((2, 1, 1))
@@ -100,11 +101,16 @@ if st.session_state.tab == "WL":
             gh_save_json("watchlist.json", st.session_state.watchlist)
             st.rerun()
 
-    f1, f2, f3, f4 = st.columns(4)
+    f1, f2, f3, f4, f5 = st.columns(5)
     only_open = f1.checkbox("🟢 Piețe Deschise Acum", value=False)
     sel_wl = f2.checkbox("🎯 Portofoliu Nou", value=False)
     sel_xtb = f3.checkbox("💼 Portofoliu XTB", value=False)
     sel_krk = f4.checkbox("🪙 Portofoliu Kraken", value=False)
+    only_buy = f5.checkbox("🚨 CUMPĂRĂ", value=False)
+
+    s1, s2, s3 = st.columns((2, 1, 1))
+    tf = s2.selectbox("Interval:", ["1d", "1wk"], format_func=lambda x: "Zilnic (1D)" if x == "1d" else "Săptămânal (1W)")
+    bud = s3.number_input("Buget pe tranșă (€):", 10.0, 100000.0, 100.0, 10.0)
 
     base_list = list()
     if not sel_wl and not sel_xtb and not sel_krk:
@@ -123,12 +129,22 @@ if st.session_state.tab == "WL":
         st.warning("Nicio piață deschisă în selecția curentă. Se afișează lista completă selectată.")
         wl_filtered = base_list if base_list else st.session_state.watchlist
 
-    s1, s2, s3 = st.columns((2, 1, 1))
-    tk = s1.selectbox(f"Analizează activul ({len(wl_filtered)} disponibile):", wl_filtered)
-    tf = s2.selectbox("Interval:", ["1d", "1wk"], format_func=lambda x: "Zilnic (1D)" if x == "1d" else "Săptămânal (1W)")
-    bud = s3.number_input("Buget pe tranșă (€):", 10.0, 100000.0, 100.0, 10.0)
+    analyzed_map = {}
+    for x in wl_filtered:
+        res = analyze(x, tf)
+        if res:
+            analyzed_map[x] = res
 
-    r = analyze(tk, tf)
+    if only_buy:
+        buy_list = [x for x in wl_filtered if x in analyzed_map and analyzed_map[x]["buy"]]
+        if buy_list:
+            wl_filtered = buy_list
+        else:
+            st.info("Momentan niciun activ din selecția curentă nu are semnal activ 🚨 CUMPĂRĂ (RSI < 30%).")
+
+    tk = s1.selectbox(f"Analizează activul ({len(wl_filtered)} disponibile):", wl_filtered)
+
+    r = analyzed_map.get(tk) or analyze(tk, tf)
     if r:
         ccy = r["ccy"]
         avg_val = owned_avg.get(tk, 0.0)
@@ -157,7 +173,7 @@ if st.session_state.tab == "WL":
         st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Deschis | 🔴 Deținut + Închis | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
         rows, colors = list(), list()
         for x in wl_filtered:
-            d = analyze(x, tf)
+            d = analyzed_map.get(x)
             if d:
                 sym_d = d["sym"]
                 is_owned = sym_d in all_owned
@@ -218,4 +234,3 @@ elif st.session_state.tab == "IMP":
     if files and st.button("🚀 Procesează și Salvează Permanent pe GitHub", use_container_width=True):
         load_files(files)
         st.rerun()
-
