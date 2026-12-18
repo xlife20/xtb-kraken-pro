@@ -5,8 +5,8 @@
     "Categorie": "STOCK",
     "Cantitate": 7.0,
     "Pret_Mediu": 58.89,
-    "Valoare_EUR": 250.25,
-    "Profit_EUR": -108.98
+    "Valoare_EUR": 255.53,
+    "Profit_EUR": -103.7
   },
   {
     "Instrument": "LyondellBasell",
@@ -14,8 +14,8 @@
     "Categorie": "STOCK",
     "Cantitate": 5.5,
     "Pret_Mediu": 51.39,
-    "Valoare_EUR": 229.24,
-    "Profit_EUR": -19.73
+    "Valoare_EUR": 240.22,
+    "Profit_EUR": -8.75
   },
   {
     "Instrument": "Gladstone Capital",
@@ -23,8 +23,8 @@
     "Categorie": "STOCK",
     "Cantitate": 12.0,
     "Pret_Mediu": 18.11,
-    "Valoare_EUR": 189.66,
-    "Profit_EUR": -6.99
+    "Valoare_EUR": 194.29,
+    "Profit_EUR": -2.36
   },
   {
     "Instrument": "Novo Nordisk",
@@ -32,26 +32,8 @@
     "Categorie": "STOCK",
     "Cantitate": 5.0,
     "Pret_Mediu": 43.41,
-    "Valoare_EUR": 184.31,
-    "Profit_EUR": -3.02
-  },
-  {
-    "Instrument": "Rheinmetall",
-    "Simbol": "RHM.DE",
-    "Categorie": "STOCK",
-    "Cantitate": 0.2,
-    "Pret_Mediu": 923.84,
-    "Valoare_EUR": 157.87,
-    "Profit_EUR": -26.91
-  },
-  {
-    "Instrument": "Ethereum",
-    "Simbol": "VETH.DE",
-    "Categorie": "ETN",
-    "Cantitate": 19.0,
-    "Pret_Mediu": 9.1366,
-    "Valoare_EUR": 150.36,
-    "Profit_EUR": -23.24
+    "Valoare_EUR": 180.5,
+    "Profit_EUR": -6.83
   },
   {
     "Instrument": "Intel",
@@ -59,8 +41,26 @@
     "Categorie": "STOCK",
     "Cantitate": 3.0,
     "Pret_Mediu": 19.81,
-    "Valoare_EUR": 149.67,
-    "Profit_EUR": 95.96
+    "Valoare_EUR": 160.08,
+    "Profit_EUR": 106.37
+  },
+  {
+    "Instrument": "Ethereum",
+    "Simbol": "VETH.DE",
+    "Categorie": "ETN",
+    "Cantitate": 19.0,
+    "Pret_Mediu": 9.1366,
+    "Valoare_EUR": 159.24,
+    "Profit_EUR": -14.36
+  },
+  {
+    "Instrument": "Rheinmetall",
+    "Simbol": "RHM.DE",
+    "Categorie": "STOCK",
+    "Cantitate": 0.2,
+    "Pret_Mediu": 923.84,
+    "Valoare_EUR": 155.14,
+    "Profit_EUR": -29.64
   },
   {
     "Instrument": "Comcast",
@@ -68,8 +68,8 @@
     "Categorie": "STOCK",
     "Cantitate": 6.0,
     "Pret_Mediu": 24.77,
-    "Valoare_EUR": 142.69,
-    "Profit_EUR": 13.5
+    "Valoare_EUR": 149.04,
+    "Profit_EUR": 19.85
   },
   {
     "Instrument": "Kraft Heinz",
@@ -77,8 +77,8 @@
     "Categorie": "STOCK",
     "Cantitate": 5.0,
     "Pret_Mediu": 23.652,
-    "Valoare_EUR": 108.22,
-    "Profit_EUR": 5.72
+    "Valoare_EUR": 111.12,
+    "Profit_EUR": 8.62
   },
   {
     "Instrument": "BAT",
@@ -86,8 +86,8 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 30.5,
-    "Valoare_EUR": 105.06,
-    "Profit_EUR": 31.33
+    "Valoare_EUR": 106.34,
+    "Profit_EUR": 32.61
   },
   {
     "Instrument": "Bitcoin",
@@ -95,8 +95,8 @@
     "Categorie": "ETN",
     "Cantitate": 4.0,
     "Pret_Mediu": 26.296,
-    "Valoare_EUR": 88.12,
-    "Profit_EUR": -17.07
+    "Valoare_EUR": 89.0,
+    "Profit_EUR": -16.19
   },
   {
     "Instrument": "Zoetis",
@@ -104,8 +104,8 @@
     "Categorie": "STOCK",
     "Cantitate": 1.0,
     "Pret_Mediu": 85.07,
-    "Valoare_EUR": 70.98,
-    "Profit_EUR": -1.62
+    "Valoare_EUR": 74.96,
+    "Profit_EUR": 2.36
   },
   {
     "Instrument": "VICI Properties",
@@ -113,8 +113,8 @@
     "Categorie": "STOCK",
     "Cantitate": 3.0,
     "Pret_Mediu": 29.07,
-    "Valoare_EUR": 64.96,
-    "Profit_EUR": -10.02
+    "Valoare_EUR": 66.38,
+    "Profit_EUR": -8.6
   },
   {
     "Instrument": "McDonald's",
@@ -122,8 +122,8 @@
     "Categorie": "STOCK",
     "Cantitate": 0.25,
     "Pret_Mediu": 278.0,
-    "Valoare_EUR": 64.83,
-    "Profit_EUR": 5.5
+    "Valoare_EUR": 66.33,
+    "Profit_EUR": 7.0
   },
   {
     "Instrument": "S&P US Dividend Aristocrats",
@@ -131,8 +131,8 @@
     "Categorie": "ETF",
     "Cantitate": 0.75,
     "Pret_Mediu": 68.013,
-    "Valoare_EUR": 59.94,
-    "Profit_EUR": 8.93
+    "Valoare_EUR": 61.44,
+    "Profit_EUR": 10.43
   },
   {
     "Instrument": "UGI Corporation",
@@ -140,17 +140,8 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 31.89,
-    "Valoare_EUR": 58.22,
-    "Profit_EUR": -0.61
-  },
-  {
-    "Instrument": "Physical Silver",
-    "Simbol": "ISLN.UK",
-    "Categorie": "ETC",
-    "Cantitate": 1.5,
-    "Pret_Mediu": 50.3857,
-    "Valoare_EUR": 57.39,
-    "Profit_EUR": -9.86
+    "Valoare_EUR": 59.58,
+    "Profit_EUR": 0.75
   },
   {
     "Instrument": "Crypto Leaders",
@@ -158,8 +149,17 @@
     "Categorie": "ETN",
     "Cantitate": 12.0,
     "Pret_Mediu": 5.7411,
-    "Valoare_EUR": 56.67,
-    "Profit_EUR": -12.23
+    "Valoare_EUR": 58.13,
+    "Profit_EUR": -10.77
+  },
+  {
+    "Instrument": "Physical Silver",
+    "Simbol": "ISLN.UK",
+    "Categorie": "ETC",
+    "Cantitate": 1.5,
+    "Pret_Mediu": 50.3857,
+    "Valoare_EUR": 56.66,
+    "Profit_EUR": -10.59
   },
   {
     "Instrument": "Realty",
@@ -167,8 +167,8 @@
     "Categorie": "STOCK",
     "Cantitate": 1.0,
     "Pret_Mediu": 57.2,
-    "Valoare_EUR": 53.88,
-    "Profit_EUR": 2.61
+    "Valoare_EUR": 54.86,
+    "Profit_EUR": 3.59
   },
   {
     "Instrument": "Pfizer",
@@ -176,8 +176,8 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 23.63,
-    "Valoare_EUR": 47.36,
-    "Profit_EUR": 4.26
+    "Valoare_EUR": 47.92,
+    "Profit_EUR": 4.82
   },
   {
     "Instrument": "Verizon",
@@ -185,17 +185,8 @@
     "Categorie": "STOCK",
     "Cantitate": 1.0,
     "Pret_Mediu": 40.45,
-    "Valoare_EUR": 44.41,
-    "Profit_EUR": 9.25
-  },
-  {
-    "Instrument": "Nike",
-    "Simbol": "NKE.US",
-    "Categorie": "STOCK",
-    "Cantitate": 1.4001,
-    "Pret_Mediu": 48.65,
-    "Valoare_EUR": 43.71,
-    "Profit_EUR": -16.35
+    "Valoare_EUR": 46.15,
+    "Profit_EUR": 10.99
   },
   {
     "Instrument": "ABF",
@@ -203,8 +194,17 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 18.833,
-    "Valoare_EUR": 43.48,
-    "Profit_EUR": -2.05
+    "Valoare_EUR": 43.6,
+    "Profit_EUR": -1.93
+  },
+  {
+    "Instrument": "Nike",
+    "Simbol": "NKE.US",
+    "Categorie": "STOCK",
+    "Cantitate": 1.4001,
+    "Pret_Mediu": 48.65,
+    "Valoare_EUR": 42.65,
+    "Profit_EUR": -17.41
   },
   {
     "Instrument": "Pepsi",
@@ -212,8 +212,8 @@
     "Categorie": "STOCK",
     "Cantitate": 0.3,
     "Pret_Mediu": 134.83,
-    "Valoare_EUR": 37.96,
-    "Profit_EUR": 0.7
+    "Valoare_EUR": 39.26,
+    "Profit_EUR": 2.0
   },
   {
     "Instrument": "Target",
@@ -221,8 +221,8 @@
     "Categorie": "STOCK",
     "Cantitate": 0.25,
     "Pret_Mediu": 87.12,
-    "Valoare_EUR": 37.72,
-    "Profit_EUR": 18.98
+    "Valoare_EUR": 38.95,
+    "Profit_EUR": 20.21
   },
   {
     "Instrument": "Physical Gold",
@@ -230,8 +230,8 @@
     "Categorie": "ETC",
     "Cantitate": 0.5,
     "Pret_Mediu": 63.19,
-    "Valoare_EUR": 33.33,
-    "Profit_EUR": 1.73
+    "Valoare_EUR": 33.12,
+    "Profit_EUR": 1.52
   },
   {
     "Instrument": "C4 Therapeutics Inc",
@@ -239,8 +239,8 @@
     "Categorie": "STOCK",
     "Cantitate": 11.0,
     "Pret_Mediu": 2.21,
-    "Valoare_EUR": 29.35,
-    "Profit_EUR": 6.82
+    "Valoare_EUR": 31.55,
+    "Profit_EUR": 9.02
   },
   {
     "Instrument": "BMS",
@@ -248,8 +248,17 @@
     "Categorie": "STOCK",
     "Cantitate": 0.5,
     "Pret_Mediu": 43.76,
-    "Valoare_EUR": 24.83,
-    "Profit_EUR": 6.01
+    "Valoare_EUR": 25.61,
+    "Profit_EUR": 6.79
+  },
+  {
+    "Instrument": "Vngrd FTSE All-Wld Hgh Div Yld",
+    "Simbol": "VGWE.DE",
+    "Categorie": "ETF",
+    "Cantitate": 0.25,
+    "Pret_Mediu": 95.35,
+    "Valoare_EUR": 23.92,
+    "Profit_EUR": 0.08
   },
   {
     "Instrument": "Oxy",
@@ -257,8 +266,8 @@
     "Categorie": "STOCK",
     "Cantitate": 0.5,
     "Pret_Mediu": 40.03,
-    "Valoare_EUR": 22.47,
-    "Profit_EUR": 4.15
+    "Valoare_EUR": 23.3,
+    "Profit_EUR": 4.98
   },
   {
     "Instrument": "Ford Motor",
@@ -266,8 +275,17 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 9.15,
-    "Valoare_EUR": 21.23,
-    "Profit_EUR": 3.46
+    "Valoare_EUR": 21.94,
+    "Profit_EUR": 4.17
+  },
+  {
+    "Instrument": "FTSE All-World",
+    "Simbol": "VWCE.DE",
+    "Categorie": "ETF",
+    "Cantitate": 0.1,
+    "Pret_Mediu": 168.6,
+    "Valoare_EUR": 16.91,
+    "Profit_EUR": 0.05
   },
   {
     "Instrument": "Banco Sabadell",
@@ -275,8 +293,8 @@
     "Categorie": "STOCK",
     "Cantitate": 4.0,
     "Pret_Mediu": 2.97,
-    "Valoare_EUR": 13.24,
-    "Profit_EUR": 1.36
+    "Valoare_EUR": 13.42,
+    "Profit_EUR": 1.54
   },
   {
     "Instrument": "SoFi",
@@ -284,8 +302,17 @@
     "Categorie": "STOCK",
     "Cantitate": 1.0,
     "Pret_Mediu": 18.67,
-    "Valoare_EUR": 11.14,
-    "Profit_EUR": -5.04
+    "Valoare_EUR": 12.05,
+    "Profit_EUR": -4.13
+  },
+  {
+    "Instrument": "NASDAQ 100",
+    "Simbol": "SXRV.DE",
+    "Categorie": "ETF",
+    "Cantitate": 0.0067,
+    "Pret_Mediu": 1482.0,
+    "Valoare_EUR": 9.97,
+    "Profit_EUR": 0.04
   },
   {
     "Instrument": "Medical Properties",
@@ -293,8 +320,8 @@
     "Categorie": "STOCK",
     "Cantitate": 3.0,
     "Pret_Mediu": 4.74,
-    "Valoare_EUR": 5.27,
-    "Profit_EUR": -7.33
+    "Valoare_EUR": 5.84,
+    "Profit_EUR": -6.76
   },
   {
     "Instrument": "Italian Sea",
@@ -311,8 +338,8 @@
     "Categorie": "STOCK",
     "Cantitate": 2.0,
     "Pret_Mediu": 5.68,
-    "Valoare_EUR": 1.06,
-    "Profit_EUR": -8.71
+    "Valoare_EUR": 1.1,
+    "Profit_EUR": -8.67
   },
   {
     "Instrument": "CONTRA WALGREENS BOOTS - CVR",
@@ -329,8 +356,8 @@
     "Categorie": "STOCK",
     "Cantitate": 0.0375,
     "Pret_Mediu": 1198.8213,
-    "Valoare_EUR": 0.02,
-    "Profit_EUR": -38.77
+    "Valoare_EUR": 0.03,
+    "Profit_EUR": -38.76
   },
   {
     "Instrument": "Core S&P 500",
@@ -338,8 +365,8 @@
     "Categorie": "ETF",
     "Cantitate": 0.0763,
     "Pret_Mediu": 657.11,
-    "Valoare_EUR": 54.4,
-    "Profit_EUR": 4.25
+    "Valoare_EUR": 56.3,
+    "Profit_EUR": 6.15
   },
   {
     "Instrument": "Physical Gold",
@@ -347,8 +374,8 @@
     "Categorie": "ETC",
     "Cantitate": 0.0731,
     "Pret_Mediu": 366.9931,
-    "Valoare_EUR": 24.04,
-    "Profit_EUR": 0.08
+    "Valoare_EUR": 23.89,
+    "Profit_EUR": -0.07
   },
   {
     "Instrument": "Physical Silver",
@@ -356,8 +383,8 @@
     "Categorie": "ETC",
     "Cantitate": 0.369,
     "Pret_Mediu": 48.5501,
-    "Valoare_EUR": 14.12,
-    "Profit_EUR": -1.88
+    "Valoare_EUR": 13.94,
+    "Profit_EUR": -2.06
   },
   {
     "Instrument": "Copper Miners",
@@ -365,8 +392,8 @@
     "Categorie": "ETF",
     "Cantitate": 0.3536,
     "Pret_Mediu": 55.477,
-    "Valoare_EUR": 15.54,
-    "Profit_EUR": -1.91
+    "Valoare_EUR": 15.73,
+    "Profit_EUR": -1.72
   },
   {
     "Instrument": "Uranium",
@@ -374,8 +401,8 @@
     "Categorie": "ETF",
     "Cantitate": 0.9023,
     "Pret_Mediu": 19.192,
-    "Valoare_EUR": 14.27,
-    "Profit_EUR": -3.05
+    "Valoare_EUR": 14.8,
+    "Profit_EUR": -2.52
   },
   {
     "Instrument": "Global Quality Income",
@@ -383,8 +410,8 @@
     "Categorie": "ETF",
     "Cantitate": 2.5332,
     "Pret_Mediu": 5.8608,
-    "Valoare_EUR": 14.51,
-    "Profit_EUR": -0.33
+    "Valoare_EUR": 14.89,
+    "Profit_EUR": 0.05
   },
   {
     "Instrument": "Vngrd FTSE All-Wld Hgh Div Yld",
@@ -392,8 +419,8 @@
     "Categorie": "ETF",
     "Cantitate": 0.154,
     "Pret_Mediu": 96.38,
-    "Valoare_EUR": 14.42,
-    "Profit_EUR": -0.42
+    "Valoare_EUR": 14.73,
+    "Profit_EUR": -0.11
   },
   {
     "Instrument": "Xetra-Gold Bearer Notes",
@@ -401,7 +428,7 @@
     "Categorie": "ETC",
     "Cantitate": 0.1327,
     "Pret_Mediu": 111.84,
-    "Valoare_EUR": 14.67,
-    "Profit_EUR": -0.17
+    "Valoare_EUR": 14.57,
+    "Profit_EUR": -0.27
   }
 ]
