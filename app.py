@@ -10,6 +10,7 @@ from engine import (
     analyze,
     format_qty,
     get_currency,
+    get_logo_url,
     gh_load_json,
     gh_save_json,
     is_market_open,
@@ -204,18 +205,20 @@ if st.session_state.tab == "WL":
         st.plotly_chart(fig, use_container_width=True)
 
         st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Deschis | 🔴 Deținut + Închis | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
-        rows, colors = list(), list()
+        rows, colors, sma_colors = list(), list(), list()
         for x in wl_filtered:
             d = analyzed_map.get(x)
             if d:
                 sym_d = d["sym"]
                 is_owned = sym_d in all_owned
                 colors.append(("#00FF66" if d["m_open"] else "#FF5722") if is_owned else "#FFFFFF")
+                sma_colors.append("#00FF66" if d["sma"] > d["cur"] else "#FF5722")
                 avg_p = owned_avg.get(sym_d, 0.0)
                 qty_p = owned_qty.get(sym_d, 0.0)
                 avg_str = f"{avg_p} {d['ccy']}" if avg_p > 0 else ("Kraken" if sym_d in kraken_owned else "-")
                 pnl_pct = f"{((d['cur'] - avg_p) / avg_p) * 100:+.2f}%" if avg_p > 0 else "-"
                 rows.append({
+                    "Logo": get_logo_url(sym_d),
                     "Ticker": sym_d,
                     "Preț Mediu": avg_str,
                     "Preț Piață": f"{d['cur']} {d['ccy']}",
@@ -232,8 +235,17 @@ if st.session_state.tab == "WL":
         if rows:
             df_tbl = pd.DataFrame(rows)
             styler = df_tbl.style.apply(lambda s: [f"color: {c}; font-weight: 700;" for c in colors], subset=["Ticker"])
+            styler = styler.apply(lambda s: [f"color: {c}; font-weight: 700;" for c in sma_colors], subset=["SMA 200"])
             styler = styler.apply(style_rsi_col, subset=["RSI"]).apply(style_pnl_col, subset=["Profit %"])
-            st.dataframe(styler, use_container_width=True, hide_index=True)
+            st.dataframe(
+                styler,
+                column_config={
+                    "Logo": st.column_config.ImageColumn("Logo", width="small", pinned=True),
+                    "Ticker": st.column_config.TextColumn("Ticker", pinned=True),
+                },
+                use_container_width=True,
+                hide_index=True
+            )
 
 elif st.session_state.tab == "XTB":
     tot_x = df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0.0
