@@ -210,7 +210,17 @@ elif st.session_state.tab == "KRK":
     else: st.info("Încarcă raportul CSV Kraken din tab-ul 'Import Rapoarte'.")
 
 elif st.session_state.tab == "IMP":
-    st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE (SE SEPARĂ AUTOMAT ÎN XTB ȘI KRAKEN)</div></div>', unsafe_allow_html=True)
-    files = st.file_uploader("Încarcă rapoarte XTB (.zip/.xlsx) și/sau Kraken (.csv)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
-    if files: load_files(files); st.success("✅ Rapoarte separate și salvate! Verifică tab-urile 'XTB Principal' și 'Kraken Crypto'.")
-    st.download_button("💾 Descarcă backup lista ta de 10-20 active (JSON)", json.dumps(st.session_state.watchlist), "watchlist_20.json")
+    st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE & LISTĂ WATCHLIST (SEPARATE AUTOMAT)</div></div>', unsafe_allow_html=True)
+    files = st.file_uploader("1. Încarcă rapoarte XTB (.zip/.xlsx) și/sau Kraken (.csv)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
+    if files:
+        load_files(files)
+        st.success("✅ Rapoarte separate și salvate! Verifică tab-urile 'XTB Principal' și 'Kraken Crypto'.")
+    st.write("---")
+    c_dl, c_ul = st.columns(2)
+    c_dl.download_button("💾 Descarcă backup Watchlist (watchlist_20.json)", json.dumps(st.session_state.watchlist), "watchlist_20.json", use_container_width=True)
+    wl_up = c_ul.file_uploader("📂 Încarcă backup Watchlist (.json)", type=["json"])
+    if wl_up:
+        st.session_state.watchlist = json.load(wl_up)
+        save_wl()
+        st.success("✅ Lista ta de active a fost restaurată!")
+        st.rerun()
