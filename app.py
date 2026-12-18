@@ -7,7 +7,7 @@ from datetime import datetime
 import pytz
 import yfinance as yf
 
-st.set_page_config(page_title="NEXUS // Acumulare Termen Lung & Crypto", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="NEXUS // RSI 30 + SMA 200 & Retroceso", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
 
 DATA_DIR = "saved_portfolio"
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -16,7 +16,6 @@ THEMES = {
     "⚡ Quantum Cyan & Orange": {"bg": "radial-gradient(circle at 15% 10%, #0D1B38 0%, #060911 55%, #030508 100%)", "c1": "#00F3FF", "c2": "#FF5722", "c3": "#00FF66"},
     "🟠 ProRealTime Dark": {"bg": "#0B0E14", "c1": "#38BDF8", "c2": "#FF5722", "c3": "#00C805"},
     "🟢 Matrix Cyber Green": {"bg": "radial-gradient(circle at 20% 10%, #062114 0%, #030A06 60%, #010402 100%)", "c1": "#00FF66", "c2": "#10B981", "c3": "#34D399"},
-    "🟣 Cyberpunk Neon": {"bg": "radial-gradient(circle at 15% 10%, #240B36 0%, #0B0514 60%, #05020A 100%)", "c1": "#FF007F", "c2": "#00F3FF", "c3": "#A855F7"},
 }
 
 if "theme_name" not in st.session_state: st.session_state.theme_name = "⚡ Quantum Cyan & Orange"
@@ -37,7 +36,6 @@ header[data-testid="stHeader"] {{ background: rgba(6, 9, 17, 0.85); }}
 .hud-val {{ font-family: 'JetBrains Mono', monospace; font-size: 1.4rem; font-weight: 700; color: #FFFFFF; }}
 .hud-sub {{ font-size: 0.78rem; color: #94A3B8; margin-top: 4px; }}
 div.stButton > button, div[data-testid="stPopover"] > button {{ background: linear-gradient(90deg, {th['c1']}20 0%, rgba(15, 23, 42, 0.9) 100%) !important; color: #E2E8F0 !important; font-size: 0.78rem !important; border: 1px solid {th['c1']}55 !important; border-radius: 8px; padding: 0.5rem 0.8rem !important; font-weight: 600; }}
-div.stButton > button:hover {{ border-color: {th['c2']} !important; color: #FFFFFF !important; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -59,116 +57,92 @@ def get_market_pulse():
     return res
 
 @st.cache_data(ttl=1800)
-def analyze_accumulation_ai(xtb_sym, period="2y"):
+def analyze_custom_rule(xtb_sym, tf="1d"):
     yf_sym = xtb_to_yf(xtb_sym)
+    hist_period = "2y" if tf == "1d" else "5y"
     try:
-        df = yf.Ticker(yf_sym).history(period=period, interval="1wk")
-        if df.empty or len(df) < 20: return None
+        df = yf.Ticker(yf_sym).history(period=hist_period, interval=tf)
+        if df.empty or len(df) < 50: return None
 
         high = df["High"]
         low = df["Low"]
         close = df["Close"]
-
-        p_min = float(low.min())
-        p_max = float(high.max())
         p_cur = float(close.iloc[-1])
-        diff = p_max - p_min
-        if diff <= 0: return None
 
-        # 1. Niveluri Fibonacci
-        f236 = p_max - diff * 0.236
-        f382 = p_max - diff * 0.382
-        f500 = p_max - diff * 0.500
-        f618 = p_max - diff * 0.618
-        f786 = p_max - diff * 0.786
-
-        # 2. RSI (14)
+        # 1. RSI (14)
         delta = close.diff()
         rs = delta.clip(lower=0).rolling(14).mean() / (-delta.clip(upper=0)).rolling(14).mean()
-        rsi = float((100 - (100 / (1 + rs))).iloc[-1])
+        rsi_series = 100 - (100 / (1 + rs))
+        rsi = float(rsi_series.iloc[-1])
 
-        # 3. Bollinger Bands (20, 2) & SMA 50
-        df["SMA20"] = close.rolling(20).mean()
-        std20 = close.rolling(20).std()
-        df["BB_UPPER"] = df["SMA20"] + 2 * std20
-        df["BB_LOWER"] = df["SMA20"] - 2 * std20
-        df["SMA50"] = close.rolling(50).mean()
+        # 2. SMA (200)
+        df["SMA200"] = close.rolling(200).mean()
+        sma200 = float(df["SMA200"].iloc[-1]) if not np.isnan(df["SMA200"].iloc[-1]) else float(close.mean())
+        sub_sma200 = p_cur < sma200
 
-        bb_low = float(df["BB_LOWER"].iloc[-1])
-        bb_up = float(df["BB_UPPER"].iloc[-1])
-        sma50 = float(df["SMA50"].iloc[-1]) if not np.isnan(df["SMA50"].iloc[-1]) else float(df["SMA20"].iloc[-1])
+        # 3. Detecție RETROCESO (retragere de min -8% fata de maximul ultimelor 60 perioade)
+        recent_window = df.tail(60)
+        recent_high = float(recent_window["High"].max())
+        recent_low = float(recent_window["Low"].min())
+        drop_from_high_pct = ((p_cur - recent_high) / recent_high) * 100
 
-        # 4. ATR (14) pentru buffer dinamic
-        tr = pd.concat([high - low, (high - close.shift()).abs(), (low - close.shift()).abs()], axis=1).max(axis=1)
-        atr = float(tr.rolling(14).mean().iloc[-1])
-        buf = 0.2 * atr
+        # Fibonacci pe ultimul val (de la minimul la maximul ferestrei de 90 perioade)
+        wave_df = df.tail(90)
+        w_min = float(wave_df["Low"].min())
+        w_max = float(wave_df["High"].max())
+        w_diff = w_max - w_min if (w_max - w_min) > 0 else 1.0
+        f382 = w_max - w_diff * 0.382
+        f500 = w_max - w_diff * 0.500
+        f618 = w_max - w_diff * 0.618
 
-        # 5. ADX (14) pentru regimul pietei
-        up_move = high.diff()
-        down_move = -low.diff()
-        plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
-        minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
-        atr_smooth = tr.rolling(14).mean()
-        plus_di = 100 * pd.Series(plus_dm, index=df.index).rolling(14).mean() / atr_smooth
-        minus_di = 100 * pd.Series(minus_dm, index=df.index).rolling(14).mean() / atr_smooth
-        dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
-        adx = float(dx.rolling(14).mean().iloc[-1])
-        if np.isnan(adx): adx = 20.0
+        # Este retroceso daca a scazut intre -7% si -35% din maximul recent (corectie, nu prabusire totala)
+        is_retroceso = (-35.0 <= drop_from_high_pct <= -7.0)
 
-        # 6. Selectie inteligenta suporturi STRICT SUB pretul curent (pentru Buy Limit 1 si 2)
-        candidate_supports = sorted([f236, f382, f500, f618, f786, bb_low, sma50, p_min], reverse=True)
-        valid_supports = [lvl for lvl in candidate_supports if lvl < p_cur * 0.99]
-
-        if len(valid_supports) >= 2:
-            lim1_raw = valid_supports[0]
-            lim2_raw = valid_supports[1]
-        elif len(valid_supports) == 1:
-            lim1_raw = valid_supports[0]
-            lim2_raw = valid_supports[0] - atr
-        else:
-            lim1_raw = p_cur - 0.5 * atr
-            lim2_raw = p_cur - 1.5 * atr
-
-        buy_lim1 = round(min(lim1_raw + buf, p_cur * 0.992), 2)
-        buy_lim2 = round(min(lim2_raw + buf, buy_lim1 * 0.96), 2)
-
-        # 7. Selectie inteligenta rezistenta STRICT PESTE pretul curent (pentru Buy Stop)
-        candidate_res = sorted([f236, f382, f500, f618, bb_up, sma50, p_max])
-        valid_res = [lvl for lvl in candidate_res if lvl > p_cur * 1.01]
-        stop_raw = valid_res[0] if valid_res else (p_cur + atr)
-        buy_stop = round(max(stop_raw + buf, p_cur * 1.012), 2)
-
-        # 8. Diagnostic acumulare termen lung / crypto
-        if adx >= 22:
-            if p_cur > sma50:
-                regime = f"📈 TREND ASCENDENT (ADX {adx:.0f})"
-                best_tool = "Fibonacci Pullback + SMA 50"
+        # 4. EVALUARE REGULI EXACTE ALE UTILIZATORULUI
+        if is_retroceso:
+            if rsi < 30:
+                semnal = "🚨 CUMPĂRĂ (RETROCESO + RSI < 30)"
+                explicatie = f"Retroceso activ ({drop_from_high_pct:.1f}% din vârf) și RSI ({rsi:.1f}) sub 30! Se ignoră SMA 200."
+                can_buy = True
+                aloc_l1, aloc_l2 = 70, 30
             else:
-                regime = f"📉 CORECȚIE / REDUCERE (ADX {adx:.0f})"
-                best_tool = "Fibonacci 61.8% / 78.6% DCA"
+                semnal = "⚠️ ALERTĂ RETROCESO (Așteaptă RSI < 30)"
+                explicatie = f"Activul face retroceso ({drop_from_high_pct:.1f}% din maximul {recent_high:.2f}), dar RSI este {rsi:.1f}. Pregătește ordinul pentru RSI < 30."
+                can_buy = False
+                aloc_l1, aloc_l2 = 50, 50
         else:
-            regime = f"↔️ CONSOLIDARE / LATERAL (ADX {adx:.0f})"
-            best_tool = "Bollinger Bands + RSI (14)"
+            if rsi < 30 and sub_sma200:
+                semnal = "🟢 CUMPĂRĂ (RSI < 30 + Sub SMA 200)"
+                explicatie = f"Ambele condiții îndeplinite: RSI ({rsi:.1f}) < 30 și Preț ({p_cur:.2f}) < SMA 200 ({sma200:.2f})."
+                can_buy = True
+                aloc_l1, aloc_l2 = 60, 40
+            elif rsi < 30 and not sub_sma200:
+                semnal = "🟡 RSI < 30, dar PESTE SMA 200"
+                explicatie = f"RSI este {rsi:.1f} (< 30), dar prețul este peste SMA 200 ({sma200:.2f}) și nu este retroceso."
+                can_buy = False
+                aloc_l1, aloc_l2 = 40, 60
+            else:
+                semnal = "⏳ NU CUMPĂRA (Așteaptă semnal)"
+                explicatie = f"RSI este {rsi:.1f} (peste 30) • Preț {'sub' if sub_sma200 else 'peste'} SMA 200 ({sma200:.2f})."
+                can_buy = False
+                aloc_l1, aloc_l2 = 40, 60
 
-        if rsi < 38:
-            opp_badge = "🔥 ZONĂ EXCELENTĂ DE ACUMULARE (RSI Jos)"
-        elif rsi < 52:
-            opp_badge = "🟢 ZONĂ BUNĂ DCA (Preț echilibrat)"
-        else:
-            opp_badge = "⏳ AȘTEAPTĂ RETRAGERE PE BUY LIMIT 1"
+        # 5. Preturi sugerate pentru Buy Limit 1 si Buy Limit 2 (strict sub pretul curent)
+        suporturi = sorted([f382, f500, f618, sma200, w_min], reverse=True)
+        valide = [x for x in suporturi if x < p_cur * 0.99]
+        lim1 = round(valide[0], 2) if len(valide) >= 1 else round(p_cur * 0.95, 2)
+        lim2 = round(valide[1], 2) if len(valide) >= 2 else round(lim1 * 0.94, 2)
 
         return {
-            "xtb_sym": xtb_sym, "yf_sym": yf_sym, "df": df,
-            "cur": round(p_cur, 2), "min": round(p_min, 2), "max": round(p_max, 2),
-            "f236": round(f236, 2), "f382": round(f382, 2), "f500": round(f500, 2), "f618": round(f618, 2),
-            "bb_low": round(bb_low, 2), "bb_up": round(bb_up, 2), "sma50": round(sma50, 2),
-            "rsi": round(rsi, 1), "adx": round(adx, 1), "atr": round(atr, 2),
-            "regime": regime, "best_tool": best_tool, "opp_badge": opp_badge,
-            "buy_lim1": buy_lim1, "buy_lim2": buy_lim2, "buy_stop": buy_stop
+            "xtb_sym": xtb_sym, "df": df, "cur": round(p_cur, 2),
+            "rsi": round(rsi, 1), "sma200": round(sma200, 2), "sub_sma200": sub_sma200,
+            "is_retroceso": is_retroceso, "drop_pct": round(drop_from_high_pct, 1),
+            "recent_high": round(recent_high, 2), "f382": round(f382, 2), "f500": round(f500, 2), "f618": round(f618, 2),
+            "semnal": semnal, "explicatie": explicatie, "can_buy": can_buy,
+            "buy_lim1": lim1, "buy_lim2": lim2, "aloc_l1": aloc_l1, "aloc_l2": aloc_l2
         }
     except:
         return None
-
 def parse_xtb(lines):
     op, cash = [], []
     mode = None
@@ -212,14 +186,12 @@ def save_and_load(files):
             xls = pd.ExcelFile(io.BytesIO(raw))
             lines = [",".join(["" if pd.isna(v) else str(v).strip() for v in r]) for s in xls.sheet_names for _, r in pd.read_excel(xls, s, header=None).iterrows()]
             o, c = parse_xtb(lines)
-            xo.append(o)
-            xc.append(c)
+            xo.append(o); xc.append(c)
         elif name.endswith(".csv"):
             txt = raw.decode("utf-8-sig", errors="replace")
             if "Open Positions" in txt or "Account number" in txt[:1000]:
                 o, c = parse_xtb(txt.splitlines())
-                xo.append(o)
-                xc.append(c)
+                xo.append(o); xc.append(c)
             elif "txid" in txt[:500]:
                 kp.append(parse_kraken(txt))
     for name, df_i in [("xo", xo), ("xc", xc), ("kp", kp)]:
@@ -238,31 +210,27 @@ now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
 
 h1, h2, h3, h4 = st.columns((1.8, 1, 1, 1))
 with h1:
-    sp_v, sp_c = pulse["S&P 500"]
-    btc_v, btc_c = pulse["BTC-EUR"]
-    eu_v, _ = pulse["EURUSD"]
-    st.markdown(f'<div class="hud-box hud-cyan"><b>S&P 500:</b> {sp_v:,.1f} ({sp_c:+.2f}%) | <b>BTC:</b> €{btc_v:,.0f} ({btc_c:+.2f}%) | <b>EUR/USD:</b> {eu_v:.4f}<div class="hud-sub">🕒 {now_es} ES | {now_us} US • LONG-TERM & CRYPTO DCA</div></div>', unsafe_allow_html=True)
+    sp_v, sp_c = pulse["S&P 500"]; btc_v, btc_c = pulse["BTC-EUR"]; eu_v, _ = pulse["EURUSD"]
+    st.markdown(f'<div class="hud-box hud-cyan"><b>S&P 500:</b> {sp_v:,.1f} ({sp_c:+.2f}%) | <b>BTC:</b> €{btc_v:,.0f} ({btc_c:+.2f}%) | <b>EUR/USD:</b> {eu_v:.4f}<div class="hud-sub">🕒 {now_es} ES | {now_us} US • REGULĂ: RSI &lt; 30 + SMA 200 / RETROCESO</div></div>', unsafe_allow_html=True)
 
 v_xtb = df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0.0
 p_xtb = df_xo["Profit_EUR"].sum() if not df_xo.empty else 0.0
 h2.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">PORTOFOLIU XTB</div><div class="hud-val" style="color:{th["c1"]}">{v_xtb:,.2f} €</div><div class="hud-sub">{len(df_xo)} poziții active</div></div>', unsafe_allow_html=True)
 h3.markdown(f'<div class="hud-box hud-green"><div class="hud-title">PROFIT LATENT XTB</div><div class="hud-val" style="color:{"#00FF66" if p_xtb>=0 else "#FF5722"}">{p_xtb:+,.2f} €</div><div class="hud-sub">Buy & Hold</div></div>', unsafe_allow_html=True)
-h4.markdown('<div class="hud-box hud-orange"><div class="hud-title">MOD OPERARE</div><div class="hud-val" style="color:#FF5722">ACUMULARE</div><div class="hud-sub">2 Tranșe Limit + 1 Confirmare</div></div>', unsafe_allow_html=True)
+h4.markdown('<div class="hud-box hud-purple"><div class="hud-title">FILTRU INTRARE</div><div class="hud-val" style="color:#A855F7">RSI &lt; 30</div><div class="hud-sub">Sub SMA 200 sau Retroceso</div></div>', unsafe_allow_html=True)
 
 st.write("")
 b1, b2, b3, b4 = st.columns((1.3, 1.3, 1.3, 0.25))
-if b1.button("💎 Plan Acumulare & Ordine DCA", use_container_width=True): st.session_state.tab = "FIB"
+if b1.button("🎯 Scanner RSI 30 / SMA 200 / Retroceso", use_container_width=True): st.session_state.tab = "FIB"
 if b2.button("💼 Portofoliu XTB / Kraken", use_container_width=True): st.session_state.tab = "PORT"
 if b3.button("📥 Import Rapoarte (.ZIP/.XLSX)", use_container_width=True): st.session_state.tab = "IMP"
 with b4:
     with st.popover("⚙️", use_container_width=True):
         new_th = st.selectbox("Temă", list(THEMES.keys()), index=list(THEMES.keys()).index(st.session_state.theme_name))
         if new_th != st.session_state.theme_name:
-            st.session_state.theme_name = new_th
-            st.rerun()
+            st.session_state.theme_name = new_th; st.rerun()
         if st.button("🔄 Refresh Date Live", use_container_width=True):
-            st.cache_data.clear()
-            st.rerun()
+            st.cache_data.clear(); st.rerun()
 
 st.write("")
 
@@ -270,83 +238,67 @@ if st.session_state.tab == "FIB":
     default_list = ["ABEA.DE", "CAT.US", "UNH.US", "O.US", "NVO.US", "OXY.US", "BTC-EUR", "ETH-EUR", "SOL-EUR"]
     if not df_xo.empty:
         for s in df_xo["Simbol"].dropna().unique().tolist():
-            if s not in default_list:
-                default_list.insert(0, s)
+            if s not in default_list: default_list.insert(0, s)
     if not df_kp.empty:
         for s in df_kp["Simbol"].dropna().unique().tolist():
-            if s not in default_list:
-                default_list.append(s)
+            if s not in default_list: default_list.append(s)
 
-    c_sel, c_per, c_bud = st.columns((2, 1, 1))
+    c_sel, c_tf, c_bud = st.columns((2, 1, 1))
     with c_sel:
         selected_ticker = st.selectbox("🔍 Alege acțiunea (XTB) sau Crypto (Kraken):", default_list)
-        custom_ticker = st.text_input("Sau introdu manual orice simbol (ex: NVDA.US, XRP-EUR, SXR8.DE):", value="")
+        custom_ticker = st.text_input("Sau scrie manual orice simbol (ex: NVDA.US, XRP-EUR, SXR8.DE):", value="")
         active_ticker = custom_ticker.strip().upper() if custom_ticker.strip() else selected_ticker
-    with c_per:
-        per_sel = st.selectbox("Orizont analiză istorică:", ["2y", "3y", "5y", "1y"], index=0)
+    with c_tf:
+        tf_sel = st.selectbox("Interval grafic:", ["1d", "1wk"], index=0, format_func=lambda x: "Zilnic (1D - Recomandat)" if x == "1d" else "Săptămânal (1W)")
     with c_bud:
         buget_eur = st.number_input("💰 Buget de acumulat (€):", min_value=10.0, max_value=100000.0, value=100.0, step=10.0)
 
-    ai = analyze_accumulation_ai(active_ticker, period=per_sel)
+    ai = analyze_custom_rule(active_ticker, tf=tf_sel)
 
     if ai:
-        st.markdown(f'<div class="hud-box hud-purple" style="margin-bottom:14px;"><div class="hud-title">💎 EVALUARE ACUMULARE ({ai["xtb_sym"]})</div><b>{ai["opp_badge"]}</b> • Regim: <b>{ai["regime"]}</b> • Indicator: <b>{ai["best_tool"]}</b><div class="hud-sub">RSI (14): {ai["rsi"]} | ADX: {ai["adx"]} | SMA 50: {ai["sma50"]} | BB Jos: {ai["bb_low"]}</div></div>', unsafe_allow_html=True)
+        box_cls = "hud-green" if ai["can_buy"] else ("hud-orange" if ai["is_retroceso"] else "hud-purple")
+        st.markdown(f'<div class="hud-box {box_cls}" style="margin-bottom:14px;"><div class="hud-title">🎯 VERDICT REGULĂ PERSONALĂ ({ai["xtb_sym"]})</div><div style="font-size:1.12rem; font-weight:700; color:#FFFFFF;">{ai["semnal"]}</div><div class="hud-sub" style="color:#CBD5E1; margin-top:4px;">{ai["explicatie"]}</div></div>', unsafe_allow_html=True)
 
         o1, o2, o3, o4 = st.columns(4)
-        o1.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">PREȚ CURENT</div><div class="hud-val">{ai["cur"]:.2f}</div><div class="hud-sub">Min {per_sel}: {ai["min"]} • Max: {ai["max"]}</div></div>', unsafe_allow_html=True)
-        o2.markdown(f'<div class="hud-box hud-green"><div class="hud-title">🟢 BUY LIMIT 1 (50% Buget)</div><div class="hud-val" style="color:{th["c3"]}">{ai["buy_lim1"]:.2f}</div><div class="hud-sub">{buget_eur*0.5:.0f} € (~{(buget_eur*0.5)/ai["buy_lim1"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
-        o3.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">💎 BUY LIMIT 2 (50% Buget)</div><div class="hud-val" style="color:{th["c1"]}">{ai["buy_lim2"]:.2f}</div><div class="hud-sub">{buget_eur*0.5:.0f} € (~{(buget_eur*0.5)/ai["buy_lim2"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
-        o4.markdown(f'<div class="hud-box hud-orange"><div class="hud-title">🚀 BUY STOP (Dacă urcă)</div><div class="hud-val" style="color:{th["c2"]}">{ai["buy_stop"]:.2f}</div><div class="hud-sub">{buget_eur:.0f} € (~{buget_eur/ai["buy_stop"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
+        o1.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">PREȚ vs SMA (200)</div><div class="hud-val">{ai["cur"]:.2f}</div><div class="hud-sub">SMA 200: <b>{ai["sma200"]:.2f}</b> ({"Sub SMA ✅" if ai["sub_sma200"] else "Peste SMA"})</div></div>', unsafe_allow_html=True)
+        o2.markdown(f'<div class="hud-box {"hud-green" if ai["rsi"]<30 else "hud-orange"}"><div class="hud-title">RSI (14) & RETROCESO</div><div class="hud-val" style="color:{"#00FF66" if ai["rsi"]<30 else "#FF5722"}">{ai["rsi"]}</div><div class="hud-sub">Retragere vârf: <b>{ai["drop_pct"]}%</b> ({"Retroceso ✅" if ai["is_retroceso"] else "Normal"})</div></div>', unsafe_allow_html=True)
+        o3.markdown(f'<div class="hud-box hud-green"><div class="hud-title">🟢 BUY LIMIT 1 ({ai["aloc_l1"]}%)</div><div class="hud-val" style="color:{th["c3"]}">{ai["buy_lim1"]:.2f}</div><div class="hud-sub">Alocare: <b>{buget_eur*(ai["aloc_l1"]/100):.0f} €</b> (~{(buget_eur*(ai["aloc_l1"]/100))/ai["buy_lim1"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
+        o4.markdown(f'<div class="hud-box hud-cyan"><div class="hud-title">💎 BUY LIMIT 2 ({ai["aloc_l2"]}%)</div><div class="hud-val" style="color:{th["c1"]}">{ai["buy_lim2"]:.2f}</div><div class="hud-sub">Alocare: <b>{buget_eur*(ai["aloc_l2"]/100):.0f} €</b> (~{(buget_eur*(ai["aloc_l2"]/100))/ai["buy_lim2"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
 
         st.write("")
-        chk1, chk2, chk3 = st.columns(3)
-        show_fib = chk1.checkbox("Arată niveluri Fibonacci", value=True)
-        show_bb = chk2.checkbox("Arată Benzi Bollinger (BB 20)", value=("Bollinger" in ai["best_tool"]))
-        show_sma = chk3.checkbox("Arată Media Mobilă SMA 50", value=True)
-
-        df_p = ai["df"]
+        df_p = ai["df"].tail(220)
         fig = go.Figure()
         fig.add_trace(go.Candlestick(x=df_p.index, open=df_p["Open"], high=df_p["High"], low=df_p["Low"], close=df_p["Close"], name=ai["xtb_sym"], increasing_line_color="#00FF66", decreasing_line_color="#FF5722"))
+        fig.add_trace(go.Scatter(x=df_p.index, y=df_p["SMA200"], mode="lines", name="SMA (200)", line=dict(color="#EF4444", width=2)))
 
-        if show_sma:
-            fig.add_trace(go.Scatter(x=df_p.index, y=df_p["SMA50"], mode="lines", name="SMA 50", line=dict(color="#F59E0B", width=1.6)))
-        if show_bb:
-            fig.add_trace(go.Scatter(x=df_p.index, y=df_p["BB_UPPER"], mode="lines", name="BB Upper", line=dict(color="#A855F7", width=1, dash="dot")))
-            fig.add_trace(go.Scatter(x=df_p.index, y=df_p["BB_LOWER"], mode="lines", name="BB Lower", line=dict(color="#A855F7", width=1, dash="dot"), fill="tonexty", fillcolor="rgba(168,85,247,0.06)"))
-        if show_fib:
-            for y_val, label, col, dash_st in [
-                (ai["f236"], f"Fib 23.6% ({ai['f236']})", "#F59E0B", "dash"),
-                (ai["f382"], f"Fib 38.2% ({ai['f382']})", "#38BDF8", "dash"),
-                (ai["f500"], f"Fib 50.0% ({ai['f500']})", "#10B981", "dot"),
-                (ai["f618"], f"Fib 61.8% ({ai['f618']})", "#00F3FF", "dot"),
-            ]:
-                fig.add_hline(y=y_val, line_dash=dash_st, line_color=col, line_width=1.1, annotation_text=label, annotation_position="top left", annotation_font_color=col)
-
-        fig.add_hline(y=ai["buy_lim1"], line_dash="solid", line_color="#00FF66", line_width=2, annotation_text=f"🟢 BUY LIMIT 1: {ai['buy_lim1']}", annotation_position="bottom right", annotation_font_color="#00FF66")
-        fig.add_hline(y=ai["buy_lim2"], line_dash="solid", line_color="#00F3FF", line_width=2, annotation_text=f"💎 BUY LIMIT 2: {ai['buy_lim2']}", annotation_position="bottom right", annotation_font_color="#00F3FF")
-        fig.add_hline(y=ai["buy_stop"], line_dash="solid", line_color="#FF5722", line_width=2, annotation_text=f"🚀 BUY STOP: {ai['buy_stop']}", annotation_position="top right", annotation_font_color="#FF5722")
+        fig.add_hline(y=ai["f382"], line_dash="dot", line_color="#38BDF8", line_width=1.1, annotation_text=f"Fib 38.2% ({ai['f382']})", annotation_position="top left", annotation_font_color="#38BDF8")
+        fig.add_hline(y=ai["f500"], line_dash="dot", line_color="#10B981", line_width=1.1, annotation_text=f"Fib 50.0% ({ai['f500']})", annotation_position="top left", annotation_font_color="#10B981")
+        fig.add_hline(y=ai["buy_lim1"], line_dash="solid", line_color="#00FF66", line_width=1.8, annotation_text=f"🟢 BUY LIMIT 1: {ai['buy_lim1']}", annotation_position="bottom right", annotation_font_color="#00FF66")
+        fig.add_hline(y=ai["buy_lim2"], line_dash="solid", line_color="#00F3FF", line_width=1.8, annotation_text=f"💎 BUY LIMIT 2: {ai['buy_lim2']}", annotation_position="bottom right", annotation_font_color="#00F3FF")
 
         fig.update_layout(
-            title=f"Harta de Acumulare (1W): {ai['xtb_sym']}",
+            title=f"Grafic {tf_sel.upper()} + SMA (200) & Retroceso: {ai['xtb_sym']}",
             paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0",
-            height=480, xaxis_rangeslider_visible=False, margin=dict(l=15, r=15, t=45, b=15),
+            height=460, xaxis_rangeslider_visible=False, margin=dict(l=15, r=15, t=45, b=15),
             yaxis=dict(gridcolor="#1E293B"), xaxis=dict(gridcolor="#1E293B")
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown('<div class="hud-title">📋 SCANNER ACUMULARE (ACȚIUNI XTB & CRYPTO KRAKEN)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="hud-title">📋 SCANNER AUTOMAT PE TOATĂ LISTA (ALERTE RSI < 30, SMA 200 & RETROCESO)</div>', unsafe_allow_html=True)
         scan_rows = []
-        for tk in default_list[:16]:
-            d = analyze_accumulation_ai(tk, period=per_sel)
+        for tk in default_list[:18]:
+            d = analyze_custom_rule(tk, tf=tf_sel)
             if d:
                 scan_rows.append({
                     "Simbol": d["xtb_sym"],
                     "Preț": d["cur"],
+                    "SMA (200)": d["sma200"],
+                    "RSI (14)": d["rsi"],
+                    "Retroceso %": f"{d['drop_pct']}%",
+                    "Status Retroceso": "⚠️ DA" if d["is_retroceso"] else "Nu",
                     "🟢 Buy Limit 1": d["buy_lim1"],
                     "💎 Buy Limit 2": d["buy_lim2"],
-                    "🚀 Buy Stop": d["buy_stop"],
-                    "RSI (14)": d["rsi"],
-                    "Status Acumulare": d["opp_badge"]
+                    "Verdict": d["semnal"]
                 })
         if scan_rows:
             st.dataframe(pd.DataFrame(scan_rows), use_container_width=True, hide_index=True)
