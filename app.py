@@ -7,7 +7,7 @@ import zipfile, io, os, json
 from datetime import datetime, time
 import pytz, yfinance as yf
 
-st.set_page_config(page_title="NEXUS // XTB, Kraken & Watchlist 20", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="NEXUS // XTB, Kraken & Watchlist", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
 DATA_DIR = "saved_portfolio"
 os.makedirs(DATA_DIR, exist_ok=True)
 WL_FILE = f"{DATA_DIR}/watchlist_20.json"
@@ -32,20 +32,23 @@ st.markdown("""<style>
 div.stButton > button { background: #0F172A !important; color: #E2E8F0 !important; border: 1px solid #00F3FF55 !important; border-radius: 6px; font-weight: 600; }
 </style>""", unsafe_allow_html=True)
 
+def get_currency(sym):
+    s = str(sym).strip().upper()
+    if s.endswith(".US") or "-USD" in s: return "USD"
+    if s.endswith(".UK"): return "GBP"
+    return "EUR"
+
 def is_market_open(sym):
     s = str(sym).strip().upper()
-    if "-EUR" in s or "-USD" in s: return True, "🟢 24/7"
+    if "-EUR" in s or "-USD" in s: return True
     if s.endswith((".DE", ".FR", ".IT", ".ES")):
         now = datetime.now(pytz.timezone("Europe/Berlin"))
-        ok = now.weekday() < 5 and time(9, 0) <= now.time() <= time(17, 30)
-        return ok, ("🟢 DESCHIS (EU)" if ok else "🔴 ÎNCHIS (EU)")
+        return now.weekday() < 5 and time(9, 0) <= now.time() <= time(17, 30)
     if s.endswith(".UK"):
         now = datetime.now(pytz.timezone("Europe/London"))
-        ok = now.weekday() < 5 and time(8, 0) <= now.time() <= time(16, 30)
-        return ok, ("🟢 DESCHIS (UK)" if ok else "🔴 ÎNCHIS (UK)")
+        return now.weekday() < 5 and time(8, 0) <= now.time() <= time(16, 30)
     now = datetime.now(pytz.timezone("America/New_York"))
-    ok = now.weekday() < 5 and time(9, 30) <= now.time() <= time(16, 0)
-    return ok, ("🟢 DESCHIS (US)" if ok else "🔴 ÎNCHIS (US)")
+    return now.weekday() < 5 and time(9, 30) <= now.time() <= time(16, 0)
 
 def to_yf(sym):
     s = str(sym).strip().upper()
@@ -91,10 +94,10 @@ def analyze(sym, tf="1d"):
         sups = sorted([x for x in [f382, f500, f618, sma200, w_min] if x < cur * 0.99], reverse=True)
         l1 = round(sups[0], 2) if sups else round(cur * 0.95, 2)
         l2 = round(sups[1], 2) if len(sups) > 1 else round(l1 * 0.94, 2)
-        m_open, m_txt = is_market_open(sym)
-        return {"sym": sym, "df": df, "cur": round(cur, 2), "rsi": round(rsi, 1), "sma": round(sma200, 2), "sub": sub_sma,
-                "retro": retro, "drop": round(drop, 1), "sig": sig, "buy": buy, "l1": l1, "l2": l2, "p1": p1, "p2": p2,
-                "gaps": get_gaps(df), "m_open": m_open, "m_txt": m_txt}
+        return {"sym": sym, "ccy": get_currency(sym), "df": df, "cur": round(cur, 2), "rsi": round(rsi, 1),
+                "sma": round(sma200, 2), "sub": sub_sma, "retro": retro, "drop": round(drop, 1),
+                "sig": sig, "buy": buy, "l1": l1, "l2": l2, "p1": p1, "p2": p2,
+                "gaps": get_gaps(df), "m_open": is_market_open(sym)}
     except: return None
 def load_files(files):
     xo, kp, items = [], [], []
@@ -113,7 +116,10 @@ def load_files(files):
                 if p[0] == "Open Positions": mode = "OP"; continue
                 if mode == "OP" and p[0] == "Product": mode = "GO"; continue
                 if mode == "GO" and p[0] in ["My Trades", "Investment Plan", "Investment Plans"] and len(p) >= 14 and not p[1].isdigit():
-                    try: xo.append({"Instrument": p[1], "Simbol": p[2], "Categorie": p[3] or "STOCK", "Cantitate": float(p[5] or 0), "Valoare_EUR": float(p[6] or 0), "Profit_EUR": float(p[13] or 0)})
+                    try:
+                        # p[8] in raportul XTB este Open Price (pretul de achizitie in moneda activului)
+                        open_p = float(p[8]) if len(p) > 8 and p[8] else 0.0
+                        xo.append({"Instrument": p[1], "Simbol": p[2], "Categorie": p[3] or "STOCK", "Cantitate": float(p[5] or 0), "Pret_Mediu": open_p, "Valoare_EUR": float(p[6] or 0), "Profit_EUR": float(p[13] or 0)})
                     except: pass
         elif name.endswith(".csv"):
             txt = raw.decode("utf-8-sig", errors="replace")
@@ -129,15 +135,27 @@ def load_files(files):
 
 df_xo = pd.read_pickle(f"{DATA_DIR}/xo.pkl") if os.path.exists(f"{DATA_DIR}/xo.pkl") else pd.DataFrame()
 df_kp = pd.read_pickle(f"{DATA_DIR}/kp.pkl") if os.path.exists(f"{DATA_DIR}/kp.pkl") else pd.DataFrame()
-xtb_owned = set(df_xo["Simbol"].dropna().unique()) if not df_xo.empty else set()
+
+# Calcul pret mediu ponderat pe simbol pentru XTB si lista monedelor detinute in Kraken
+xtb_avg = {}
+if not df_xo.empty:
+    for sym_g, grp in df_xo.groupby("Simbol"):
+        tot_q = grp["Cantitate"].sum()
+        if tot_q > 0 and "Pret_Mediu" in grp.columns and grp["Pret_Mediu"].sum() > 0:
+            xtb_avg[str(sym_g).strip()] = round((grp["Cantitate"] * grp["Pret_Mediu"]).sum() / tot_q, 2)
+        elif tot_q > 0:
+            xtb_avg[str(sym_g).strip()] = round(grp["Valoare_EUR"].sum() / tot_q, 2)
+
+kraken_owned = set(df_kp["Simbol"].dropna().unique()) if not df_kp.empty else set()
+all_owned = set(xtb_avg.keys()) | kraken_owned
 
 now_es = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M")
 now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
 c1, c2, c3, c4 = st.columns((1.5, 1, 1, 1))
 c1.markdown(f'<div class="hud"><div class="t-sm">⚡ NEXUS // 3 PORTOFOLII SEPARATE</div><div style="font-size:0.85rem;margin-top:4px;">🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> • <span style="color:#00FF66">● LIVE</span></div></div>', unsafe_allow_html=True)
-c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL</div><div class="v-lg" style="color:#00F3FF">{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</div><div class="t-sm">{len(df_xo)} poziții deținute</div></div>', unsafe_allow_html=True)
-c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO</div><div class="v-lg" style="color:#F59E0B">{len(df_kp)} monede</div><div class="t-sm">Separat de XTB</div></div>', unsafe_allow_html=True)
-c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU (MONITOR)</div><div class="v-lg" style="color:#A855F7">{len(st.session_state.watchlist)} / 20 active</div><div class="t-sm">Deținute + Noi urmărite</div></div>', unsafe_allow_html=True)
+c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL (TOTAL EUR)</div><div class="v-lg" style="color:#00F3FF">{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</div><div class="t-sm">{len(xtb_avg)} active deținute</div></div>', unsafe_allow_html=True)
+c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO</div><div class="v-lg" style="color:#F59E0B">{len(kraken_owned)} monede</div><div class="t-sm">Deținute în Kraken</div></div>', unsafe_allow_html=True)
+c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU (MONITOR)</div><div class="v-lg" style="color:#A855F7">{len(st.session_state.watchlist)} / 20 active</div><div class="t-sm">🟢 Deschis • 🔴 Închis • ⚪ Nou</div></div>', unsafe_allow_html=True)
 
 b1, b2, b3, b4, b5 = st.columns((1.3, 1.1, 1.1, 1.1, 0.3))
 if b1.button("🎯 Portofoliu Nou (10-20 Active)", use_container_width=True): st.session_state.tab = "WL"
@@ -147,7 +165,7 @@ if b4.button("📥 Import Rapoarte", use_container_width=True): st.session_state
 if b5.button("🔄", use_container_width=True): st.cache_data.clear(); st.rerun()
 
 if st.session_state.tab == "WL":
-    with st.expander("➕ Gestionează lista ta de 10–20 active (Adaugă / Șterge fără să afecteze XTB Principal)", expanded=False):
+    with st.expander("➕ Gestionează lista ta de 10–20 active (Adaugă / Șterge)", expanded=False):
         a1, a2, a3 = st.columns((2, 1, 1))
         new_tk = a1.text_input("Adaugă ticker nou (ex: AMD.US, RHM.DE, XRP-EUR):", "")
         if a2.button("➕ Adaugă în listă", use_container_width=True) and new_tk.strip():
@@ -158,8 +176,8 @@ if st.session_state.tab == "WL":
         if rem_tk != "---":
             st.session_state.watchlist.remove(rem_tk); save_wl(); st.rerun()
 
-    only_open = st.checkbox("🟢 Afișează DOAR piețele deschise acum (EU 09:00-17:30 • US 15:30-22:00 • Crypto 24/7)", value=False)
-    wl_filtered = [t for t in st.session_state.watchlist if (not only_open or is_market_open(t)[0])]
+    only_open = st.checkbox("🟢 Filtrează DOAR piețele deschise acum", value=False)
+    wl_filtered = [t for t in st.session_state.watchlist if (not only_open or is_market_open(t))]
     if not wl_filtered: wl_filtered = st.session_state.watchlist
 
     s1, s2, s3 = st.columns((2, 1, 1))
@@ -169,13 +187,15 @@ if st.session_state.tab == "WL":
 
     r = analyze(tk, tf)
     if r:
-        status_detinere = "✅ DEȚINUT ÎN XTB" if tk in xtb_owned else "🆕 NOU (ÎNCĂ NEDETINUT)"
-        st.markdown(f'<div class="hud" style="border-left:4px solid {"#00FF66" if r["buy"] else "#FF5722"};"><div class="t-sm">{r["sym"]} • {r["m_txt"]} • <b>{status_detinere}</b></div><div style="font-size:1.1rem;font-weight:700;">{r["sig"]} • Gap-uri active: {len(r["gaps"])}</div></div>', unsafe_allow_html=True)
+        ccy = r["ccy"]
+        avg_val = xtb_avg.get(tk, 0.0)
+        det_txt = f"DEȚINUT KRAKEN" if tk in kraken_owned else (f"DEȚINUT XTB (Medie: {avg_val} {ccy})" if avg_val > 0 else "ACTIV NOU (NEDETINUT)")
+        st.markdown(f'<div class="hud" style="border-left:4px solid {"#00FF66" if r["buy"] else "#FF5722"};"><div class="t-sm">{r["sym"]} ({ccy}) • <b>{det_txt}</b></div><div style="font-size:1.1rem;font-weight:700;">{r["sig"]} • Gap-uri active: {len(r["gaps"])}</div></div>', unsafe_allow_html=True)
         k1, k2, k3, k4 = st.columns(4)
-        k1.markdown(f'<div class="hud"><div class="t-sm">PREȚ vs SMA 200</div><div class="v-lg">{r["cur"]}</div><div class="t-sm">SMA 200: {r["sma"]} ({"Sub ✅" if r["sub"] else "Peste"})</div></div>', unsafe_allow_html=True)
+        k1.markdown(f'<div class="hud"><div class="t-sm">PREȚ ({ccy}) vs SMA 200</div><div class="v-lg">{r["cur"]} {ccy}</div><div class="t-sm">SMA 200: {r["sma"]} ({"Sub ✅" if r["sub"] else "Peste"})</div></div>', unsafe_allow_html=True)
         k2.markdown(f'<div class="hud"><div class="t-sm">RSI (14) & RETROCESO</div><div class="v-lg" style="color:{"#00FF66" if r["rsi"]<30 else "#FF5722"}">{r["rsi"]}</div><div class="t-sm">Retragere: {r["drop"]}%</div></div>', unsafe_allow_html=True)
-        k3.markdown(f'<div class="hud"><div class="t-sm">🟢 BUY LIMIT 1 ({r["p1"]}%)</div><div class="v-lg" style="color:#00FF66">{r["l1"]}</div><div class="t-sm">{bud*r["p1"]/100:.0f} € (~{(bud*r["p1"]/100)/r["l1"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
-        k4.markdown(f'<div class="hud"><div class="t-sm">💎 BUY LIMIT 2 ({r["p2"]}%)</div><div class="v-lg" style="color:#00F3FF">{r["l2"]}</div><div class="t-sm">{bud*r["p2"]/100:.0f} € (~{(bud*r["p2"]/100)/r["l2"]:.4f} unit.)</div></div>', unsafe_allow_html=True)
+        k3.markdown(f'<div class="hud"><div class="t-sm">🟢 BUY LIMIT 1 ({r["p1"]}%)</div><div class="v-lg" style="color:#00FF66">{r["l1"]} {ccy}</div><div class="t-sm">Alocare: {bud*r["p1"]/100:.0f} €</div></div>', unsafe_allow_html=True)
+        k4.markdown(f'<div class="hud"><div class="t-sm">💎 BUY LIMIT 2 ({r["p2"]}%)</div><div class="v-lg" style="color:#00F3FF">{r["l2"]} {ccy}</div><div class="t-sm">Alocare: {bud*r["p2"]/100:.0f} €</div></div>', unsafe_allow_html=True)
 
         dfp = r["df"].tail(200)
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.76, 0.24])
@@ -183,38 +203,63 @@ if st.session_state.tab == "WL":
         fig.add_trace(go.Scatter(x=dfp.index, y=dfp["SMA200"], name="SMA 200", line=dict(color="#EF4444", width=1.8)), row=1, col=1)
         for tip, jos, sus, col, lin in r["gaps"]:
             fig.add_hrect(y0=jos, y1=sus, fillcolor=col, line_dash="dot", line_color=lin, annotation_text=f"{tip} {jos}-{sus}", row=1, col=1)
-        fig.add_hline(y=r["l1"], line_color="#00FF66", line_width=1.8, annotation_text=f"LIMIT 1: {r['l1']}", row=1, col=1)
-        fig.add_hline(y=r["l2"], line_color="#00F3FF", line_width=1.8, annotation_text=f"LIMIT 2: {r['l2']}", row=1, col=1)
+        fig.add_hline(y=r["l1"], line_color="#00FF66", line_width=1.8, annotation_text=f"LIMIT 1: {r['l1']} {ccy}", row=1, col=1)
+        fig.add_hline(y=r["l2"], line_color="#00F3FF", line_width=1.8, annotation_text=f"LIMIT 2: {r['l2']} {ccy}", row=1, col=1)
         fig.add_trace(go.Scatter(x=dfp.index, y=dfp["RSI"], name="RSI 14", line=dict(color="#A855F7", width=1.5)), row=2, col=1)
         fig.add_hline(y=30, line_dash="dash", line_color="#00FF66", row=2, col=1)
-        fig.update_layout(paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0", height=500, xaxis_rangeslider_visible=False, margin=dict(l=10,r=10,t=25,b=10), showlegend=False)
+        fig.update_layout(paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0", height=480, xaxis_rangeslider_visible=False, margin=dict(l=10,r=10,t=25,b=10), showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown('<div class="t-sm">📋 MONITORIZARE PORTOFOLIU NOU (COMPARAȚIE FAȚĂ DE DEȚINERILE DIN XTB PRINCIPAL)</div>', unsafe_allow_html=True)
-        rows = [{
-            "Simbol": d["sym"],
-            "Status XTB": "✅ Deținut" if d["sym"] in xtb_owned else "🆕 Nou",
-            "Piață": d["m_txt"], "Preț": d["cur"], "SMA 200": d["sma"], "RSI": d["rsi"],
-            "Retroceso": f"{d['drop']}%", "Gap-uri": len(d["gaps"]), "Limit 1": d["l1"], "Limit 2": d["l2"], "Verdict": d["sig"]
-        } for x in wl_filtered[:20] if (d := analyze(x, tf))]
-        if rows: st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Piață Deschisă | 🔴 Deținut + Piață Închisă | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
+        rows, colors = [], []
+        for x in wl_filtered[:20]:
+            d = analyze(x, tf)
+            if d:
+                sym_d = d["sym"]
+                is_owned = sym_d in all_owned
+                if is_owned:
+                    colors.append("#00FF66" if d["m_open"] else "#FF5722")
+                else:
+                    colors.append("#FFFFFF")
+                avg_str = f"{xtb_avg[sym_d]} {d['ccy']}" if sym_d in xtb_avg else ("Kraken" if sym_d in kraken_owned else "-")
+                rows.append({
+                    "Ticker": sym_d,
+                    "Preț Mediu": avg_str,
+                    "Preț Piață": f"{d['cur']} {d['ccy']}",
+                    "SMA 200": f"{d['sma']}",
+                    "RSI": d["rsi"],
+                    "Retroceso": f"{d['drop']}%",
+                    "Gap": len(d["gaps"]),
+                    "Limit 1": f"{d['l1']} {d['ccy']}",
+                    "Limit 2": f"{d['l2']} {d['ccy']}",
+                    "Verdict": d["sig"]
+                })
+        if rows:
+            df_tbl = pd.DataFrame(rows)
+            def style_ticker(s):
+                return [f"color: {c}; font-weight: 700;" for c in colors]
+            st.dataframe(df_tbl.style.apply(style_ticker, subset=["Ticker"]), use_container_width=True, hide_index=True)
 
 elif st.session_state.tab == "XTB":
-    st.markdown('<div class="hud"><div class="t-sm">💼 PORTOFOLIU XTB PRINCIPAL (IZOLAT DE KRAKEN ȘI WATCHLIST)</div></div>', unsafe_allow_html=True)
-    if not df_xo.empty: st.dataframe(df_xo, use_container_width=True, hide_index=True)
-    else: st.info("Încarcă raportul XTB din tab-ul 'Import Rapoarte'.")
+    st.markdown(f'<div class="hud"><div class="t-sm">💼 PORTOFOLIU XTB PRINCIPAL • TOTAL: <b>{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</b></div></div>', unsafe_allow_html=True)
+    if not df_xo.empty:
+        st.dataframe(df_xo, use_container_width=True, hide_index=True)
+    else:
+        st.info("Încarcă raportul XTB din tab-ul 'Import Rapoarte'.")
 
 elif st.session_state.tab == "KRK":
-    st.markdown('<div class="hud"><div class="t-sm">🪙 PORTOFOLIU KRAKEN CRYPTO (IZOLAT DE XTB)</div></div>', unsafe_allow_html=True)
-    if not df_kp.empty: st.dataframe(df_kp, use_container_width=True, hide_index=True)
-    else: st.info("Încarcă raportul CSV Kraken din tab-ul 'Import Rapoarte'.")
+    st.markdown('<div class="hud"><div class="t-sm">🪙 PORTOFOLIU KRAKEN CRYPTO (MONEDE DEȚINUTE)</div></div>', unsafe_allow_html=True)
+    if not df_kp.empty:
+        st.dataframe(df_kp, use_container_width=True, hide_index=True)
+    else:
+        st.info("Încarcă raportul CSV Kraken din tab-ul 'Import Rapoarte'.")
 
 elif st.session_state.tab == "IMP":
-    st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE & LISTĂ WATCHLIST (SEPARATE AUTOMAT)</div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE & LISTĂ WATCHLIST</div></div>', unsafe_allow_html=True)
     files = st.file_uploader("1. Încarcă rapoarte XTB (.zip/.xlsx) și/sau Kraken (.csv)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
     if files:
         load_files(files)
-        st.success("✅ Rapoarte separate și salvate! Verifică tab-urile 'XTB Principal' și 'Kraken Crypto'.")
+        st.success("✅ Rapoarte separate și salvate! Criptomonedele au fost asociate cu Kraken.")
     st.write("---")
     c_dl, c_ul = st.columns(2)
     c_dl.download_button("💾 Descarcă backup Watchlist (watchlist_20.json)", json.dumps(st.session_state.watchlist), "watchlist_20.json", use_container_width=True)
