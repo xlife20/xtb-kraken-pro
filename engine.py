@@ -204,10 +204,25 @@ def get_logo_url(sym):
     s = normalize_sym(sym)
     if "-EUR" in s or "-USD" in s:
         coin = s.split("-")[0].lower()
-        return "https://coincap.io" + coin + "@2x.png"
+        return "https://" + "assets.coincap.io/assets/icons/" + coin + "@2x.png"
+    
+    brand_domains = {
+        "VWCE.DE": "vanguard.com", "VGWE.DE": "vanguard.com", "VUSA.DE": "vanguard.com",
+        "VETH.DE": "vaneck.com", "VBTC.DE": "vaneck.com", "VSOL.DE": "vaneck.com", "VDOT.DE": "vaneck.com",
+        "SXRV.DE": "ishares.com", "EUNL.DE": "ishares.com", "QDVE.DE": "ishares.com", "IUSN.DE": "ishares.com",
+        "4GLD.DE": "boerse-frankfurt.de",
+        "RHM.DE": "rheinmetall.com", "ABEA.DE": "abc.xyz", "SAP.DE": "sap.com", "SIE.DE": "siemens.com",
+        "NVO.US": "novonordisk.com", "MCD.US": "mcdonalds.com", "PEP.US": "pepsico.com",
+        "O.US": "realtyincome.com", "VICI.US": "viciproperties.com", "LYB.US": "lyondellbasell.com",
+        "CAT.US": "caterpillar.com", "ARE.US": "are.com", "GLAD.US": "gladstonecapital.com",
+        "UNH.US": "unitedhealthgroup.com", "AAPL.US": "apple.com", "MSFT.US": "microsoft.com",
+        "NVDA.US": "nvidia.com", "AMZN.US": "amazon.com", "META.US": "meta.com", "TSLA.US": "tesla.com"
+    }
+    if s in brand_domains:
+        return "https://" + "https://clearbit.com" + brand_domains[s]
+    
     base = s.split(".")[0].upper()
-    return "https://financialmodelingprep.com" + base + ".png"
-
+    return "https://" + "https://financialmodelingprep.com" + base + ".png"
 
 def load_files(files):
     xo, kp, items = list(), list(), list()
