@@ -8,11 +8,13 @@ import streamlit as st
 from engine import (
     DEFAULT_WATCHLIST,
     analyze,
+    format_qty,
     get_currency,
     gh_load_json,
     gh_save_json,
     is_market_open,
     load_files,
+    normalize_sym,
     style_pnl_col,
     style_rsi_col,
 )
@@ -22,7 +24,8 @@ st.set_page_config(page_title="NEXUS // XTB, Kraken & Watchlist", page_icon="⚡
 if "tab" not in st.session_state:
     st.session_state.tab = "WL"
 if "watchlist" not in st.session_state:
-    st.session_state.watchlist = gh_load_json("watchlist.json", DEFAULT_WATCHLIST.copy())
+    raw_wl = gh_load_json("watchlist.json", DEFAULT_WATCHLIST.copy())
+    st.session_state.watchlist = list(dict.fromkeys([normalize_sym(x) for x in raw_wl if normalize_sym(x)]))
 
 st.markdown("""<style>
 .stApp { background: radial-gradient(circle at 15% 10%, #0D1B38 0%, #060911 60%, #030508 100%); color: #E2E8F0; }
@@ -38,26 +41,29 @@ df_xo = pd.DataFrame(xtb_list) if xtb_list else pd.DataFrame()
 df_kp = pd.DataFrame(kp_list) if kp_list else pd.DataFrame()
 
 owned_avg = {}
+owned_qty = {}
 xtb_syms = list()
 if not df_xo.empty:
-    for sym_g, grp in df_xo.groupby("Simbol"):
-        s_clean = str(sym_g).strip().upper()
-        if s_clean:
-            xtb_syms.append(s_clean)
-        tot_q = grp["Cantitate"].sum()
+    df_xo["Simbol_Norm"] = df_xo["Simbol"].apply(normalize_sym)
+    for sym_g, grp in df_xo.groupby("Simbol_Norm"):
+        if sym_g:
+            xtb_syms.append(sym_g)
+        tot_q = float(grp["Cantitate"].sum())
+        owned_qty[sym_g] = owned_qty.get(sym_g, 0.0) + tot_q
         if tot_q > 0 and "Pret_Mediu" in grp.columns and grp["Pret_Mediu"].sum() > 0:
-            owned_avg[s_clean] = round((grp["Cantitate"] * grp["Pret_Mediu"]).sum() / tot_q, 2)
+            owned_avg[sym_g] = round((grp["Cantitate"] * grp["Pret_Mediu"]).sum() / tot_q, 2)
         elif tot_q > 0:
-            owned_avg[s_clean] = round(grp["Valoare_EUR"].sum() / tot_q, 2)
+            owned_avg[sym_g] = round(grp["Valoare_EUR"].sum() / tot_q, 2)
 
 kraken_owned = set()
 krk_syms = list()
 if not df_kp.empty:
     for _, r_k in df_kp.iterrows():
-        sk = str(r_k["Simbol"]).strip().upper()
+        sk = normalize_sym(r_k["Simbol"])
         if sk:
             kraken_owned.add(sk)
             krk_syms.append(sk)
+            owned_qty[sk] = owned_qty.get(sk, 0.0) + float(r_k.get("Cantitate", 0.0))
         if "Pret_Mediu" in r_k and float(r_k["Pret_Mediu"]) > 0:
             owned_avg[sk] = float(r_k["Pret_Mediu"])
 
@@ -82,11 +88,11 @@ col_krk = "#00FF66" if prof_krk >= 0 else "#FF5722"
 wl_set = set(st.session_state.watchlist)
 val_wl, prof_wl = 0.0, 0.0
 if not df_xo.empty:
-    sub_xo = df_xo[df_xo["Simbol"].str.strip().str.upper().isin(wl_set)]
+    sub_xo = df_xo[df_xo["Simbol_Norm"].isin(wl_set)]
     val_wl += sub_xo["Valoare_EUR"].sum()
     prof_wl += sub_xo["Profit_EUR"].sum()
 if not df_kp.empty and "Valoare_EUR" in df_kp.columns:
-    sub_kp = df_kp[df_kp["Simbol"].str.strip().str.upper().isin(wl_set)]
+    sub_kp = df_kp[df_kp["Simbol"].apply(normalize_sym).isin(wl_set)]
     val_wl += sub_kp["Valoare_EUR"].sum()
     prof_wl += sub_kp["Profit_EUR"].sum()
 cost_wl = val_wl - prof_wl
@@ -111,13 +117,12 @@ if b4.button("📥 Import Rapoarte", use_container_width=True):
 if b5.button("🔄", use_container_width=True):
     st.cache_data.clear()
     st.rerun()
-
 if st.session_state.tab == "WL":
     with st.expander("➕ Gestionează lista ta de 10–20 active (Se salvează automat pe GitHub)", expanded=False):
         a1, a2, a3 = st.columns((2, 1, 1))
         new_tk = a1.text_input("Adaugă ticker nou (ex: AMD.US, RHM.DE, XRP-EUR):", "")
         if a2.button("➕ Adaugă în listă", use_container_width=True) and new_tk.strip():
-            tk_clean = new_tk.strip().upper()
+            tk_clean = normalize_sym(new_tk)
             if tk_clean not in st.session_state.watchlist and len(st.session_state.watchlist) < 25:
                 st.session_state.watchlist.append(tk_clean)
                 gh_save_json("watchlist.json", st.session_state.watchlist)
@@ -175,9 +180,10 @@ if st.session_state.tab == "WL":
     if r:
         ccy = r["ccy"]
         avg_val = owned_avg.get(tk, 0.0)
+        qty_val = owned_qty.get(tk, 0.0)
         sursa = "KRAKEN" if tk in kraken_owned else "XTB"
-        det_txt = f"DEȚINUT {sursa} (Medie: {avg_val} {ccy})" if avg_val > 0 else ("DEȚINUT KRAKEN" if tk in kraken_owned else "ACTIV NOU (NEDETINUT)")
-        st.markdown(f'<div class="hud" style="border-left:4px solid {"#00FF66" if r["buy"] else "#FF5722"};"><div class="t-sm">{r["sym"]} ({ccy}) • <b>{det_txt}</b></div><div style="font-size:1.1rem;font-weight:700;">{r["sig"]} • Gap-uri active: {len(r["gaps"])}</div></div>', unsafe_allow_html=True)
+        det_txt = f"DEȚINUT {sursa} ({format_qty(qty_val)} buc • Medie: {avg_val} {ccy})" if avg_val > 0 else ("DEȚINUT KRAKEN" if tk in kraken_owned else "ACTIV NOU (NEDETINUT)")
+        st.markdown(f'<div class="hud" style="border-left:4px solid {"#00FF66" if r["buy"] else "#FF5722"};"><div class="t-sm">{r["sym"]} ({ccy}) • <b>{det_txt}</b></div><div style="font-size:1.1rem;font-weight:700;">{r["sig"]} • Următorul Gap sub preț: {r["next_gap"]}</div></div>', unsafe_allow_html=True)
         k1, k2, k3, k4 = st.columns(4)
         k1.markdown(f'<div class="hud"><div class="t-sm">PREȚ vs SMA 200</div><div class="v-lg">{r["cur"]} {ccy}</div><div class="t-sm">SMA 200: {r["sma"]} {ccy} ({"Sub ✅" if r["sub"] else "Peste"})</div></div>', unsafe_allow_html=True)
         k2.markdown(f'<div class="hud"><div class="t-sm">RSI (14) & RETROCESO</div><div class="v-lg" style="color:{"#00FF66" if r["rsi"]<30 else ("#FF5722" if r["rsi"]>70 else "#FFF")}">{r["rsi"]:.1f}%</div><div class="t-sm">Retragere: {r["drop"]}%</div></div>', unsafe_allow_html=True)
@@ -206,17 +212,19 @@ if st.session_state.tab == "WL":
                 is_owned = sym_d in all_owned
                 colors.append(("#00FF66" if d["m_open"] else "#FF5722") if is_owned else "#FFFFFF")
                 avg_p = owned_avg.get(sym_d, 0.0)
+                qty_p = owned_qty.get(sym_d, 0.0)
                 avg_str = f"{avg_p} {d['ccy']}" if avg_p > 0 else ("Kraken" if sym_d in kraken_owned else "-")
                 pnl_pct = f"{((d['cur'] - avg_p) / avg_p) * 100:+.2f}%" if avg_p > 0 else "-"
                 rows.append({
                     "Ticker": sym_d,
                     "Preț Mediu": avg_str,
                     "Preț Piață": f"{d['cur']} {d['ccy']}",
+                    "Active": format_qty(qty_p),
                     "Profit %": pnl_pct,
                     "SMA 200": f"{d['sma']} {d['ccy']}",
                     "RSI": f"{d['rsi']:.1f}%",
                     "Retroceso": f"{d['drop']}%",
-                    "Gap": len(d["gaps"]),
+                    "Gap": d["next_gap"],
                     "Limit 1": f"{d['l1']} {d['ccy']}",
                     "Limit 2": f"{d['l2']} {d['ccy']}",
                     "Verdict": d["sig"]
