@@ -191,15 +191,13 @@ def style_pnl_col(s):
             res.append("color: #E2E8F0;")
     return res
 
-def style_rsi_col(s):
-    res = list()
-    for v in s:
-        try:
-            num = float(str(v).replace("%", "").strip())
-            res.append("color: #00FF66; font-weight: 700;" if num < 30 else ("color: #FF5722; font-weight: 700;" if num > 70 else "color: #E2E8F0;"))
-        except Exception:
-            res.append("color: #E2E8F0;")
-    return res
+def get_logo_url(sym):
+    s = normalize_sym(sym)
+    if "-EUR" in s or "-USD" in s:
+        coin = s.split("-")[0].lower()
+        return f"https://coincap.io{coin}@2x.png"
+    base = s.split(".")[0].upper()
+    return f"https://financialmodelingprep.com{base}.png"
 
 def load_files(files):
     xo, kp, items = list(), list(), list()
