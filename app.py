@@ -34,9 +34,9 @@ div.stButton > button { background: #0F172A !important; color: #E2E8F0 !importan
 
 def get_currency(sym):
     s = str(sym).strip().upper()
-    if s.endswith(".US") or "-USD" in s: return "USD"
-    if s.endswith(".UK"): return "GBP"
-    return "EUR"
+    if s.endswith(".US") or "-USD" in s: return "$"
+    if s.endswith(".UK"): return "£"
+    return "€"
 
 def is_market_open(sym):
     s = str(sym).strip().upper()
@@ -85,11 +85,11 @@ def analyze(sym, tf="1d"):
         wd = max(w_max - w_min, 0.01)
         f382, f500, f618 = w_max - wd*0.382, w_max - wd*0.500, w_max - wd*0.618
         if retro:
-            sig = "🚨 CUMPĂRĂ (RETROCESO + RSI<30)" if rsi < 30 else f"⚠️ RETROCESO ({drop:.1f}%) - Așteaptă RSI<30"
+            sig = "🚨 CUMPĂRĂ (RETROCESO + RSI<30%)" if rsi < 30 else f"⚠️ RETROCESO ({drop:.1f}%) - Așteaptă RSI<30%"
             buy, p1, p2 = (rsi < 30), (70 if rsi < 30 else 50), (30 if rsi < 30 else 50)
         else:
-            if rsi < 30 and sub_sma: sig, buy, p1, p2 = "🟢 CUMPĂRĂ (RSI<30 + Sub SMA200)", True, 60, 40
-            elif rsi < 30: sig, buy, p1, p2 = "🟡 RSI<30 dar PESTE SMA200", False, 40, 60
+            if rsi < 30 and sub_sma: sig, buy, p1, p2 = "🟢 CUMPĂRĂ (RSI<30% + Sub SMA200)", True, 60, 40
+            elif rsi < 30: sig, buy, p1, p2 = "🟡 RSI<30% dar PESTE SMA200", False, 40, 60
             else: sig, buy, p1, p2 = "⏳ AȘTEAPTĂ SEMNAL", False, 40, 60
         sups = sorted([x for x in [f382, f500, f618, sma200, w_min] if x < cur * 0.99], reverse=True)
         l1 = round(sups[0], 2) if sups else round(cur * 0.95, 2)
@@ -99,6 +99,26 @@ def analyze(sym, tf="1d"):
                 "sig": sig, "buy": buy, "l1": l1, "l2": l2, "p1": p1, "p2": p2,
                 "gaps": get_gaps(df), "m_open": is_market_open(sym)}
     except: return None
+def style_pnl_col(s):
+    res = []
+    for v in s:
+        try:
+            num = float(str(v).replace("€", "").replace("$", "").replace("£", "").replace("%", "").replace(",", "").strip())
+            res.append("color: #00FF66; font-weight: 700;" if num > 0 else ("color: #FF5722; font-weight: 700;" if num < 0 else "color: #E2E8F0;"))
+        except:
+            res.append("color: #E2E8F0;")
+    return res
+
+def style_rsi_col(s):
+    res = []
+    for v in s:
+        try:
+            num = float(str(v).replace("%", "").strip())
+            res.append("color: #00FF66; font-weight: 700;" if num < 30 else ("color: #FF5722; font-weight: 700;" if num > 70 else "color: #E2E8F0;"))
+        except:
+            res.append("color: #E2E8F0;")
+    return res
+
 def load_files(files):
     xo, kp, items = [], [], []
     for f in files:
@@ -122,25 +142,45 @@ def load_files(files):
                     except: pass
         elif name.endswith(".csv"):
             txt = raw.decode("utf-8-sig", errors="replace")
-            if "txid" in txt[:500]:
-                df = pd.read_csv(io.StringIO(txt)).sort_values("time")
+            try:
+                df = pd.read_csv(io.StringIO(txt), sep=None, engine="python")
+                cols = [c.lower().strip() for c in df.columns]
+                df.columns = cols
                 holdings, cost_eur = {}, {}
-                for refid, grp in df.groupby("refid"):
-                    eur_spent, bought_assets = 0.0, []
-                    for _, r in grp.iterrows():
-                        t, a = str(r["type"]).strip(), str(r["asset"]).strip()
-                        amt, fee = float(r["amount"]), float(r["fee"])
-                        if t in ["hybridearnwithdrawal", "hybridearndeposit"]: continue
-                        if a in ["EUR", "ZEUR"]:
-                            if amt < 0: eur_spent += abs(amt) + fee
-                        else:
-                            net_q = amt - fee
-                            holdings[a] = holdings.get(a, 0.0) + net_q
-                            if net_q > 0: bought_assets.append((a, net_q))
-                    if eur_spent > 0 and len(bought_assets) == 1:
-                        cost_eur[bought_assets[0][0]] = cost_eur.get(bought_assets[0][0], 0.0) + eur_spent
+                def clean_k(a_raw):
+                    a = str(a_raw).strip().upper().split(".")[0]
+                    return {"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "ETH2": "ETH", "XXDG": "DOGE", "XDG": "DOGE", "XXRP": "XRP", "XLTC": "LTC", "ZEUR": "EUR", "ZUSD": "USD"}.get(a, a)
+                if "asset" in cols and "amount" in cols:
+                    if "time" in cols: df = df.sort_values("time")
+                    grp_col = "refid" if "refid" in cols else df.index
+                    for _, grp in df.groupby(grp_col):
+                        eur_spent, bought = 0.0, []
+                        for _, r in grp.iterrows():
+                            t = str(r.get("type", "")).strip().lower()
+                            if t in ["hybridearnwithdrawal", "hybridearndeposit", "transfer"]: continue
+                            a = clean_k(r["asset"])
+                            amt, fee = float(r["amount"] or 0), float(r.get("fee", 0) or 0)
+                            if a in ["EUR", "USD"]:
+                                if amt < 0: eur_spent += abs(amt) + fee
+                            else:
+                                net_q = amt - fee
+                                holdings[a] = holdings.get(a, 0.0) + net_q
+                                if net_q > 0: bought.append(a)
+                        if eur_spent > 0 and len(set(bought)) == 1:
+                            cost_eur[bought[0]] = cost_eur.get(bought[0], 0.0) + eur_spent
+                elif "pair" in cols and "vol" in cols:
+                    for _, r in df.iterrows():
+                        pair = str(r["pair"]).upper().replace("/", "")
+                        base = clean_k(pair.replace("ZEUR", "").replace("EUR", "").replace("ZUSD", "").replace("USD", ""))
+                        side = str(r.get("type", "")).lower()
+                        vol, cst = float(r["vol"] or 0), float(r["cost"] or 0)
+                        if side == "buy":
+                            holdings[base] = holdings.get(base, 0.0) + vol
+                            cost_eur[base] = cost_eur.get(base, 0.0) + cst
+                        elif side == "sell":
+                            holdings[base] = holdings.get(base, 0.0) - vol
                 for a, q in holdings.items():
-                    if a in ["EUR", "ZEUR"] or q <= 1e-5: continue
+                    if a in ["EUR", "USD", ""] or q <= 1e-5: continue
                     sym_k = f"{a}-EUR"
                     try: p_live = float(yf.Ticker(sym_k).history(period="1d")["Close"].iloc[-1])
                     except: p_live = 0.0
@@ -150,6 +190,8 @@ def load_files(files):
                     avg_p = round(tot_cost / q, 2) if tot_cost > 0 else 0.0
                     prof_eur = round(val_now - tot_cost, 2) if tot_cost > 0 else 0.0
                     kp.append({"Monedă": a, "Simbol": sym_k, "Cantitate": round(q, 6), "Pret_Mediu": avg_p, "Valoare_EUR": val_now, "Profit_EUR": prof_eur})
+            except Exception as e:
+                st.error(f"Eroare CSV Kraken: {e}")
     if xo: pd.DataFrame(xo).to_pickle(f"{DATA_DIR}/xo.pkl")
     if kp: pd.DataFrame(kp).to_pickle(f"{DATA_DIR}/kp.pkl")
 
@@ -179,8 +221,8 @@ now_es = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M")
 now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
 c1, c2, c3, c4 = st.columns((1.5, 1, 1, 1))
 c1.markdown(f'<div class="hud"><div class="t-sm">⚡ NEXUS // 3 PORTOFOLII SEPARATE</div><div style="font-size:0.85rem;margin-top:4px;">🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> • <span style="color:#00FF66">● LIVE</span></div></div>', unsafe_allow_html=True)
-c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL (TOTAL EUR)</div><div class="v-lg" style="color:#00F3FF">{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</div><div class="t-sm">{len(df_xo)} poziții deținute</div></div>', unsafe_allow_html=True)
-c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO (TOTAL EUR)</div><div class="v-lg" style="color:#F59E0B">{df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0:,.2f} €</div><div class="t-sm">{len(kraken_owned)} monede active</div></div>', unsafe_allow_html=True)
+c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL (TOTAL)</div><div class="v-lg" style="color:#00F3FF">{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</div><div class="t-sm">{len(df_xo)} poziții deținute</div></div>', unsafe_allow_html=True)
+c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO (TOTAL)</div><div class="v-lg" style="color:#F59E0B">{df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0:,.2f} €</div><div class="t-sm">{len(kraken_owned)} monede active</div></div>', unsafe_allow_html=True)
 c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU (MONITOR)</div><div class="v-lg" style="color:#A855F7">{len(st.session_state.watchlist)} / 20 active</div><div class="t-sm">🟢 Deschis • 🔴 Închis • ⚪ Nou</div></div>', unsafe_allow_html=True)
 
 b1, b2, b3, b4, b5 = st.columns((1.3, 1.1, 1.1, 1.1, 0.3))
@@ -219,8 +261,8 @@ if st.session_state.tab == "WL":
         det_txt = f"DEȚINUT {sursa} (Medie: {avg_val} {ccy})" if avg_val > 0 else ("DEȚINUT KRAKEN" if tk in kraken_owned else "ACTIV NOU (NEDETINUT)")
         st.markdown(f'<div class="hud" style="border-left:4px solid {"#00FF66" if r["buy"] else "#FF5722"};"><div class="t-sm">{r["sym"]} ({ccy}) • <b>{det_txt}</b></div><div style="font-size:1.1rem;font-weight:700;">{r["sig"]} • Gap-uri active: {len(r["gaps"])}</div></div>', unsafe_allow_html=True)
         k1, k2, k3, k4 = st.columns(4)
-        k1.markdown(f'<div class="hud"><div class="t-sm">PREȚ ({ccy}) vs SMA 200</div><div class="v-lg">{r["cur"]} {ccy}</div><div class="t-sm">SMA 200: {r["sma"]} ({"Sub ✅" if r["sub"] else "Peste"})</div></div>', unsafe_allow_html=True)
-        k2.markdown(f'<div class="hud"><div class="t-sm">RSI (14) & RETROCESO</div><div class="v-lg" style="color:{"#00FF66" if r["rsi"]<30 else "#FF5722"}">{r["rsi"]}</div><div class="t-sm">Retragere: {r["drop"]}%</div></div>', unsafe_allow_html=True)
+        k1.markdown(f'<div class="hud"><div class="t-sm">PREȚ vs SMA 200</div><div class="v-lg">{r["cur"]} {ccy}</div><div class="t-sm">SMA 200: {r["sma"]} {ccy} ({"Sub ✅" if r["sub"] else "Peste"})</div></div>', unsafe_allow_html=True)
+        k2.markdown(f'<div class="hud"><div class="t-sm">RSI (14) & RETROCESO</div><div class="v-lg" style="color:{"#00FF66" if r["rsi"]<30 else ("#FF5722" if r["rsi"]>70 else "#FFF")}">{r["rsi"]:.1f}%</div><div class="t-sm">Retragere: {r["drop"]}%</div></div>', unsafe_allow_html=True)
         k3.markdown(f'<div class="hud"><div class="t-sm">🟢 BUY LIMIT 1 ({r["p1"]}%)</div><div class="v-lg" style="color:#00FF66">{r["l1"]} {ccy}</div><div class="t-sm">Alocare: {bud*r["p1"]/100:.0f} €</div></div>', unsafe_allow_html=True)
         k4.markdown(f'<div class="hud"><div class="t-sm">💎 BUY LIMIT 2 ({r["p2"]}%)</div><div class="v-lg" style="color:#00F3FF">{r["l2"]} {ccy}</div><div class="t-sm">Alocare: {bud*r["p2"]/100:.0f} €</div></div>', unsafe_allow_html=True)
 
@@ -237,7 +279,7 @@ if st.session_state.tab == "WL":
         fig.update_layout(paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0", height=480, xaxis_rangeslider_visible=False, margin=dict(l=10,r=10,t=25,b=10), showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Piață Deschisă | 🔴 Deținut + Piață Închisă | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="t-sm">📋 TABEL MONITORIZARE (🟢 Deținut + Deschis | 🔴 Deținut + Închis | ⚪ Nedetinut)</div>', unsafe_allow_html=True)
         rows, colors = [], []
         for x in wl_filtered[:20]:
             d = analyze(x, tf)
@@ -245,13 +287,16 @@ if st.session_state.tab == "WL":
                 sym_d = d["sym"]
                 is_owned = sym_d in all_owned
                 colors.append(("#00FF66" if d["m_open"] else "#FF5722") if is_owned else "#FFFFFF")
-                avg_str = f"{owned_avg[sym_d]} {d['ccy']}" if sym_d in owned_avg else ("Kraken" if sym_d in kraken_owned else "-")
+                avg_p = owned_avg.get(sym_d, 0.0)
+                avg_str = f"{avg_p} {d['ccy']}" if avg_p > 0 else ("Kraken" if sym_d in kraken_owned else "-")
+                pnl_pct = f"{((d['cur'] - avg_p) / avg_p) * 100:+.2f}%" if avg_p > 0 else "-"
                 rows.append({
                     "Ticker": sym_d,
                     "Preț Mediu": avg_str,
                     "Preț Piață": f"{d['cur']} {d['ccy']}",
-                    "SMA 200": f"{d['sma']}",
-                    "RSI": d["rsi"],
+                    "Profit %": pnl_pct,
+                    "SMA 200": f"{d['sma']} {d['ccy']}",
+                    "RSI": f"{d['rsi']:.1f}%",
                     "Retroceso": f"{d['drop']}%",
                     "Gap": len(d["gaps"]),
                     "Limit 1": f"{d['l1']} {d['ccy']}",
@@ -260,28 +305,44 @@ if st.session_state.tab == "WL":
                 })
         if rows:
             df_tbl = pd.DataFrame(rows)
-            st.dataframe(df_tbl.style.apply(lambda s: [f"color: {c}; font-weight: 700;" for c in colors], subset=["Ticker"]), use_container_width=True, hide_index=True)
+            styler = df_tbl.style.apply(lambda s: [f"color: {c}; font-weight: 700;" for c in colors], subset=["Ticker"])
+            styler = styler.apply(style_rsi_col, subset=["RSI"]).apply(style_pnl_col, subset=["Profit %"])
+            st.dataframe(styler, use_container_width=True, hide_index=True)
 
 elif st.session_state.tab == "XTB":
-    st.markdown(f'<div class="hud"><div class="t-sm">💼 PORTOFOLIU XTB PRINCIPAL • TOTAL: <b>{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</b></div></div>', unsafe_allow_html=True)
+    tot_x = df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0.0
+    prof_x = df_xo["Profit_EUR"].sum() if not df_xo.empty else 0.0
+    st.markdown(f'<div class="hud"><div class="t-sm">💼 PORTOFOLIU XTB PRINCIPAL • TOTAL: <b>{tot_x:,.2f} €</b> • PROFIT: <b style="color:{"#00FF66" if prof_x>=0 else "#FF5722"}">{prof_x:+,.2f} €</b></div></div>', unsafe_allow_html=True)
     if not df_xo.empty:
-        st.dataframe(df_xo, use_container_width=True, hide_index=True)
+        df_x_show = df_xo.copy()
+        df_x_show["Preț Mediu"] = df_x_show.apply(lambda r: f"{r['Pret_Mediu']:.2f} {get_currency(r['Simbol'])}" if r["Pret_Mediu"] > 0 else "-", axis=1)
+        df_x_show["Valoare"] = df_x_show["Valoare_EUR"].apply(lambda v: f"{v:,.2f} €")
+        df_x_show["Profit"] = df_x_show["Profit_EUR"].apply(lambda v: f"{v:+,.2f} €")
+        cols_x = ["Instrument", "Simbol", "Categorie", "Cantitate", "Preț Mediu", "Valoare", "Profit"]
+        st.dataframe(df_x_show[cols_x].style.apply(style_pnl_col, subset=["Profit"]), use_container_width=True, hide_index=True)
     else:
         st.info("Încarcă raportul XTB din tab-ul 'Import Rapoarte'.")
 
 elif st.session_state.tab == "KRK":
-    st.markdown(f'<div class="hud"><div class="t-sm">🪙 PORTOFOLIU KRAKEN CRYPTO • TOTAL: <b>{df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0:,.2f} €</b></div></div>', unsafe_allow_html=True)
+    tot_k = df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0.0
+    prof_k = df_kp["Profit_EUR"].sum() if not df_kp.empty and "Profit_EUR" in df_kp.columns else 0.0
+    st.markdown(f'<div class="hud"><div class="t-sm">🪙 PORTOFOLIU KRAKEN CRYPTO • TOTAL: <b>{tot_k:,.2f} €</b> • PROFIT: <b style="color:{"#00FF66" if prof_k>=0 else "#FF5722"}">{prof_k:+,.2f} €</b></div></div>', unsafe_allow_html=True)
     if not df_kp.empty:
-        st.dataframe(df_kp, use_container_width=True, hide_index=True)
+        df_k_show = df_kp.copy()
+        df_k_show["Preț Mediu"] = df_k_show["Pret_Mediu"].apply(lambda v: f"{v:,.2f} €" if v > 0 else "-")
+        df_k_show["Valoare"] = df_k_show["Valoare_EUR"].apply(lambda v: f"{v:,.2f} €")
+        df_k_show["Profit"] = df_k_show["Profit_EUR"].apply(lambda v: f"{v:+,.2f} €")
+        cols_k = ["Monedă", "Simbol", "Cantitate", "Preț Mediu", "Valoare", "Profit"]
+        st.dataframe(df_k_show[cols_k].style.apply(style_pnl_col, subset=["Profit"]), use_container_width=True, hide_index=True)
     else:
         st.info("Încarcă raportul CSV Kraken din tab-ul 'Import Rapoarte'.")
 
 elif st.session_state.tab == "IMP":
     st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE & LISTĂ WATCHLIST</div></div>', unsafe_allow_html=True)
     files = st.file_uploader("1. Încarcă rapoarte XTB (.zip/.xlsx) și/sau Kraken (.csv)", type=["zip", "csv", "xlsx"], accept_multiple_files=True)
-    if files:
+    if files and st.button("🚀 Procesează și Salvează Rapoartele", use_container_width=True):
         load_files(files)
-        st.success("✅ Rapoarte separate și salvate! Criptomonedele au fost asociate cu Kraken.")
+        st.rerun()
     st.write("---")
     c_dl, c_ul = st.columns(2)
     c_dl.download_button("💾 Descarcă backup Watchlist (watchlist_20.json)", json.dumps(st.session_state.watchlist), "watchlist_20.json", use_container_width=True)
@@ -289,5 +350,4 @@ elif st.session_state.tab == "IMP":
     if wl_up:
         st.session_state.watchlist = json.load(wl_up)
         save_wl()
-        st.success("✅ Lista ta de active a fost restaurată!")
         st.rerun()
