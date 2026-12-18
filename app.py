@@ -62,15 +62,40 @@ if not df_kp.empty:
             owned_avg[sk] = float(r_k["Pret_Mediu"])
 
 all_owned = set(owned_avg.keys()) | kraken_owned
-sync_badge = "☁️ GITHUB SYNC ON" if "GITHUB_TOKEN" in st.secrets else "⚠️ LOCAL ONLY"
-
 now_es = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M")
 now_us = datetime.now(pytz.timezone("America/New_York")).strftime("%H:%M")
-c1, c2, c3, c4 = st.columns((1.5, 1, 1, 1))
+
+val_xtb = df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0.0
+prof_xtb = df_xo["Profit_EUR"].sum() if not df_xo.empty else 0.0
+cost_xtb = val_xtb - prof_xtb
+pct_xtb = (prof_xtb / cost_xtb * 100) if cost_xtb > 0 else 0.0
+col_xtb = "#00FF66" if prof_xtb >= 0 else "#FF5722"
+
+val_krk = df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0.0
+prof_krk = df_kp["Profit_EUR"].sum() if not df_kp.empty and "Profit_EUR" in df_kp.columns else 0.0
+cost_krk = val_krk - prof_krk
+pct_krk = (prof_krk / cost_krk * 100) if cost_krk > 0 else 0.0
+col_krk = "#00FF66" if prof_krk >= 0 else "#FF5722"
+
+wl_set = set(st.session_state.watchlist)
+val_wl, prof_wl = 0.0, 0.0
+if not df_xo.empty:
+    sub_xo = df_xo[df_xo["Simbol"].str.strip().str.upper().isin(wl_set)]
+    val_wl += sub_xo["Valoare_EUR"].sum()
+    prof_wl += sub_xo["Profit_EUR"].sum()
+if not df_kp.empty and "Valoare_EUR" in df_kp.columns:
+    sub_kp = df_kp[df_kp["Simbol"].str.strip().str.upper().isin(wl_set)]
+    val_wl += sub_kp["Valoare_EUR"].sum()
+    prof_wl += sub_kp["Profit_EUR"].sum()
+cost_wl = val_wl - prof_wl
+pct_wl = (prof_wl / cost_wl * 100) if cost_wl > 0 else 0.0
+col_wl = "#00FF66" if prof_wl >= 0 else "#FF5722"
+
+c1, c2, c3, c4 = st.columns((1.4, 1.1, 1.1, 1.1))
 c1.markdown(f'<div class="hud"><div class="t-sm">⚡ NEXUS // {sync_badge}</div><div style="font-size:0.85rem;margin-top:4px;">🕒 <b>{now_es} ES</b> | <b>{now_us} US</b> • <span style="color:#00FF66">● LIVE</span></div></div>', unsafe_allow_html=True)
-c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL (TOTAL)</div><div class="v-lg" style="color:#00F3FF">{df_xo["Valoare_EUR"].sum() if not df_xo.empty else 0:,.2f} €</div><div class="t-sm">{len(df_xo)} poziții salvate</div></div>', unsafe_allow_html=True)
-c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO (TOTAL)</div><div class="v-lg" style="color:#F59E0B">{df_kp["Valoare_EUR"].sum() if not df_kp.empty and "Valoare_EUR" in df_kp.columns else 0:,.2f} €</div><div class="t-sm">{len(kraken_owned)} monede salvate</div></div>', unsafe_allow_html=True)
-c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU (MONITOR)</div><div class="v-lg" style="color:#A855F7">{len(st.session_state.watchlist)} / 20 active</div><div class="t-sm">🟢 Deschis • 🔴 Închis • ⚪ Nou</div></div>', unsafe_allow_html=True)
+c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL</div><div class="v-lg" style="color:#00F3FF">{val_xtb:,.2f} €</div><div class="t-sm">{len(df_xo)} poz. • <span style="color:{col_xtb}"><b>{prof_xtb:+,.2f} € ({pct_xtb:+.1f}%)</b></span></div></div>', unsafe_allow_html=True)
+c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO</div><div class="v-lg" style="color:#F59E0B">{val_krk:,.2f} €</div><div class="t-sm">{len(kraken_owned)} mon. • <span style="color:{col_krk}"><b>{prof_krk:+,.2f} € ({pct_krk:+.1f}%)</b></span></div></div>', unsafe_allow_html=True)
+c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU</div><div class="v-lg" style="color:#A855F7">{val_wl:,.2f} €</div><div class="t-sm">{len(st.session_state.watchlist)} active • <span style="color:{col_wl}"><b>{prof_wl:+,.2f} € ({pct_wl:+.1f}%)</b></span></div></div>', unsafe_allow_html=True)
 
 b1, b2, b3, b4, b5 = st.columns((1.3, 1.1, 1.1, 1.1, 0.3))
 if b1.button("🎯 Portofoliu Nou (10-20 Active)", use_container_width=True):
