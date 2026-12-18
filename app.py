@@ -115,7 +115,7 @@ def load_files(files):
                 if not any(p): continue
                 if p[0] == "Open Positions": mode = "OP"; continue
                 if mode == "OP" and p[0] == "Product": mode = "GO"; continue
-                if mode == "GO" and p[0] in ["My Trades", "Investment Plan", "Investment Plans"] and len(p) >= 14 and not p[1].isdigit():
+                if mode == "GO" and p[0] in ["My Trades", "Investment Plan", "Investment Plans"] and len(p) >= 14 and not p[1].isdigit() and not p[1].startswith("Open position"):
                     try:
                         # p[8] in raportul XTB este Open Price (pretul de achizitie in moneda activului)
                         open_p = float(p[8]) if len(p) > 8 and p[8] else 0.0
