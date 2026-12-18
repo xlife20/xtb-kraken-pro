@@ -202,35 +202,47 @@ def style_rsi_col(s):
 
 @st.cache_data(ttl=86400)
 def get_logo_url(sym):
+    from urllib.parse import urlunparse
     s = normalize_sym(sym)
-    brand_domains = {
+    etf_crypto = {
         "VWCE.DE": "vanguard.com", "VGWE.DE": "vanguard.com", "VUSA.DE": "vanguard.com",
         "VETH.DE": "vaneck.com", "VBTC.DE": "vaneck.com", "VSOL.DE": "vaneck.com", "VDOT.DE": "vaneck.com",
         "SXRV.DE": "ishares.com", "EUNL.DE": "ishares.com", "QDVE.DE": "ishares.com", "IUSN.DE": "ishares.com",
         "4GLD.DE": "boerse-frankfurt.de",
-        "RHM.DE": "rheinmetall.com", "ABEA.DE": "abc.xyz", "SAP.DE": "sap.com", "SIE.DE": "siemens.com",
-        "NVO.US": "novonordisk.com", "MCD.US": "mcdonalds.com", "PEP.US": "pepsico.com",
-        "O.US": "realtyincome.com", "VICI.US": "viciproperties.com", "LYB.US": "lyondellbasell.com",
-        "CAT.US": "caterpillar.com", "ARE.US": "are.com", "GLAD.US": "gladstonecapital.com",
-        "UNH.US": "unitedhealthgroup.com", "AAPL.US": "apple.com", "MSFT.US": "microsoft.com",
-        "NVDA.US": "nvidia.com", "AMZN.US": "amazon.com", "META.US": "meta.com", "TSLA.US": "tesla.com",
         "BTC-EUR": "bitcoin.org", "ETH-EUR": "ethereum.org", "SOL-EUR": "solana.com",
         "XRP-EUR": "ripple.com", "ADA-EUR": "cardano.org", "DOGE-EUR": "dogecoin.com"
     }
-    domain = brand_domains.get(s)
-    if not domain:
-        base = s.split(".")[0].split("-")[0].lower()
-        domain = base + ".com"
-    try:
-        url = "https://" + "https://google.com" + "/s2/favicons?domain=" + domain + "&sz=64"
-        r = requests.get(url, timeout=3)
-        if r.status_code == 200 and len(r.content) > 100:
-            b64 = base64.b64encode(r.content).decode("utf-8")
-            return "data:image/png;base64," + b64
-    except Exception:
-        pass
-    return None
+    domain = etf_crypto.get(s)
 
+    if not domain:
+        try:
+            web = yf.Ticker(to_yf(s)).info.get("website", "")
+            if web:
+                domain = web.split("//")[-1].replace("www.", "").split("/")[0].strip()
+        except Exception:
+            pass
+
+    if not domain:
+        domain = s.split(".")[0].split("-")[0].lower() + ".com"
+
+    headers = {"User-Agent": "Mozilla/5.0"}
+    urls = [
+        urlunparse(("https", "https://duckduckgo.com", f"/ip3/{domain}.ico", "", "", "")),
+        urlunparse(("https", "https://google.com", "/s2/favicons", "", f"domain={domain}&sz=64", ""))
+    ]
+    for u in urls:
+        try:
+            r = requests.get(u, headers=headers, timeout=4)
+            if r.status_code == 200 and len(r.content) > 100:
+                b64 = base64.b64encode(r.content).decode("utf-8")
+                mime = "image/x-icon" if u.endswith(".ico") else "image/png"
+                return f"data:{mime};base64,{b64}"
+        except Exception:
+            continue
+
+    initials = s.split(".")[0].split("-")[0][:3]
+    svg = f'<svg xmlns="http://w3.org" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#1E293B" stroke="#00F3FF" stroke-width="1.5"/><text x="16" y="20" font-size="10" font-family="Arial" font-weight="bold" fill="#FFF" text-anchor="middle">{initials}</text></svg>'
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("utf-8")
 def load_files(files):
     xo, kp, items = list(), list(), list()
     for f in files:
