@@ -222,7 +222,7 @@ def get_logo_url(sym):
         base = s.split(".")[0].split("-")[0].lower()
         domain = base + ".com"
     try:
-        url = "https://" + "https://google.com" + domain + "&sz=64"
+        url = "https://" + "https://google.com" + "/s2/favicons?domain=" + domain + "&sz=64"
         r = requests.get(url, timeout=3)
         if r.status_code == 200 and len(r.content) > 100:
             b64 = base64.b64encode(r.content).decode("utf-8")
