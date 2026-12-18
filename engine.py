@@ -23,6 +23,14 @@ DEFAULT_WATCHLIST = [
     "BTC-EUR", "ETH-EUR", "SOL-EUR"
 ]
 
+def normalize_sym(sym):
+    s = str(sym).strip().upper()
+    if not s:
+        return ""
+    if "." not in s and "-" not in s:
+        return s + ".US"
+    return s
+
 def gh_save_json(filename, data_obj):
     local_path = os.path.join(DATA_DIR, filename)
     with open(local_path, "w", encoding="utf-8") as f:
@@ -68,7 +76,7 @@ def gh_load_json(filename, default_val):
     return default_val
 
 def get_currency(sym):
-    s = str(sym).strip().upper()
+    s = normalize_sym(sym)
     if s.endswith(".US") or "-USD" in s:
         return "$"
     if s.endswith(".UK"):
@@ -76,7 +84,7 @@ def get_currency(sym):
     return "€"
 
 def is_market_open(sym):
-    s = str(sym).strip().upper()
+    s = normalize_sym(sym)
     if "-EUR" in s or "-USD" in s:
         return True
     if s.endswith((".DE", ".FR", ".IT", ".ES")):
@@ -89,7 +97,7 @@ def is_market_open(sym):
     return now.weekday() < 5 and time(9, 30) <= now.time() <= time(16, 0)
 
 def to_yf(sym):
-    s = str(sym).strip().upper()
+    s = normalize_sym(sym)
     return s[:-3] if s.endswith(".US") else (s[:-3] + ".L" if s.endswith(".UK") else s)
 
 def calculate_rsi(series, period=14):
@@ -100,7 +108,7 @@ def calculate_rsi(series, period=14):
     return (100 - (100 / (1 + rs))).fillna(100)
 
 def get_gaps(df, pct=0.008):
-    gaps, sub = [], df.tail(150)
+    gaps, sub = list(), df.tail(150)
     for i in range(1, len(sub)):
         ph, pl = float(sub["High"].iloc[i - 1]), float(sub["Low"].iloc[i - 1])
         cl, ch = float(sub["Low"].iloc[i]), float(sub["High"].iloc[i])
@@ -109,15 +117,16 @@ def get_gaps(df, pct=0.008):
         elif ch < pl * (1 - pct) and (i + 1 == len(sub) or float(sub["High"].iloc[i + 1:].max()) < pl):
             gaps.append(("🔴 GAP JOS", round(ch, 2), round(pl, 2), "rgba(255,87,34,0.16)", "#FF5722"))
     return gaps[-4:]
-
 @st.cache_data(ttl=1800)
 def analyze(sym, tf="1d"):
     try:
-        df = yf.Ticker(to_yf(sym)).history(period="2y" if tf == "1d" else "5y", interval=tf)
+        sym_norm = normalize_sym(sym)
+        df = yf.Ticker(to_yf(sym_norm)).history(period="2y" if tf == "1d" else "5y", interval=tf)
         if df.empty or len(df) < 50:
             return None
         c = df["Close"]
         cur = float(c.iloc[-1])
+        ccy = get_currency(sym_norm)
         df["RSI"] = calculate_rsi(c, period=14)
         df["SMA200"] = c.rolling(200).mean()
         rsi = float(df["RSI"].iloc[-1])
@@ -126,33 +135,54 @@ def analyze(sym, tf="1d"):
         r_hi = float(df.tail(60)["High"].max())
         drop = ((cur - r_hi) / r_hi) * 100
         retro = (-35.0 <= drop <= -7.0)
+        ascenso = (not sub_sma) and (drop > -7.0)
+
         w_min, w_max = float(df.tail(90)["Low"].min()), float(df.tail(90)["High"].max())
         wd = max(w_max - w_min, 0.01)
         f382, f500, f618 = w_max - wd * 0.382, w_max - wd * 0.500, w_max - wd * 0.618
+
         if retro:
             sig = "🚨 CUMPĂRĂ (RETROCESO + RSI<30%)" if rsi < 30 else f"⚠️ RETROCESO ({drop:.1f}%) - Așteaptă RSI<30%"
             buy, p1, p2 = (rsi < 30), (70 if rsi < 30 else 50), (30 if rsi < 30 else 50)
+        elif ascenso:
+            sig = "📈 ASCENSO (Trend Ascendent)"
+            buy, p1, p2 = False, 40, 60
         else:
             if rsi < 30 and sub_sma:
                 sig, buy, p1, p2 = "🟢 CUMPĂRĂ (RSI<30% + Sub SMA200)", True, 60, 40
             elif rsi < 30:
                 sig, buy, p1, p2 = "🟡 RSI<30% dar PESTE SMA200", False, 40, 60
             else:
-                sig, buy, p1, p2 = "⏳ AȘTEAPTĂ SEMNAL", False, 40, 60
+                sig, buy, p1, p2 = "📉 DESCENDENT / AȘTEAPTĂ", False, 40, 60
+
         sups = sorted([x for x in [f382, f500, f618, sma200, w_min] if x < cur * 0.99], reverse=True)
         l1 = round(sups[0], 2) if sups else round(cur * 0.95, 2)
         l2 = round(sups[1], 2) if len(sups) > 1 else round(l1 * 0.94, 2)
+
+        all_gaps = get_gaps(df)
+        below_gaps = [g for g in all_gaps if g[2] <= cur]
+        below_gaps.sort(key=lambda x: x[2], reverse=True)
+        next_gap_str = f"{below_gaps[0][1]} - {below_gaps[0][2]} {ccy}" if below_gaps else "-"
+
         return {
-            "sym": sym, "ccy": get_currency(sym), "df": df, "cur": round(cur, 2), "rsi": round(rsi, 1),
+            "sym": sym_norm, "ccy": ccy, "df": df, "cur": round(cur, 2), "rsi": round(rsi, 1),
             "sma": round(sma200, 2), "sub": sub_sma, "retro": retro, "drop": round(drop, 1),
             "sig": sig, "buy": buy, "l1": l1, "l2": l2, "p1": p1, "p2": p2,
-            "gaps": get_gaps(df), "m_open": is_market_open(sym)
+            "gaps": all_gaps, "next_gap": next_gap_str, "m_open": is_market_open(sym_norm)
         }
     except Exception:
         return None
 
+def format_qty(q):
+    if q is None or q <= 0:
+        return "-"
+    if abs(q - round(q)) < 1e-6:
+        return f"{int(round(q))}"
+    s = f"{q:.3f}".rstrip("0").rstrip(".")
+    return s.replace(".", ",")
+
 def style_pnl_col(s):
-    res = []
+    res = list()
     for v in s:
         try:
             num = float(str(v).replace("€", "").replace("$", "").replace("£", "").replace("%", "").replace(",", "").strip())
@@ -162,7 +192,7 @@ def style_pnl_col(s):
     return res
 
 def style_rsi_col(s):
-    res = []
+    res = list()
     for v in s:
         try:
             num = float(str(v).replace("%", "").strip())
@@ -172,7 +202,7 @@ def style_rsi_col(s):
     return res
 
 def load_files(files):
-    xo, kp, items = [], [], []
+    xo, kp, items = list(), list(), list()
     for f in files:
         if f.name.lower().endswith(".zip"):
             with zipfile.ZipFile(f, "r") as z:
@@ -197,7 +227,7 @@ def load_files(files):
                 if mode == "GO" and p[0] in ["My Trades", "Investment Plan", "Investment Plans"] and len(p) >= 14 and not p[1].isdigit() and not p[1].startswith("Open position"):
                     try:
                         open_p = float(p[8]) if len(p) > 8 and p[8] else 0.0
-                        xo.append({"Instrument": p[1], "Simbol": p[2], "Categorie": p[3] or "STOCK", "Cantitate": float(p[5] or 0), "Pret_Mediu": open_p, "Valoare_EUR": float(p[6] or 0), "Profit_EUR": float(p[13] or 0)})
+                        xo.append({"Instrument": p[1], "Simbol": normalize_sym(p[2]), "Categorie": p[3] or "STOCK", "Cantitate": float(p[5] or 0), "Pret_Mediu": open_p, "Valoare_EUR": float(p[6] or 0), "Profit_EUR": float(p[13] or 0)})
                     except Exception:
                         pass
         elif name.endswith(".csv"):
@@ -215,7 +245,7 @@ def load_files(files):
                         df = df.sort_values("time")
                     grp_col = "refid" if "refid" in cols else df.index
                     for _, grp in df.groupby(grp_col):
-                        eur_spent, bought = 0.0, []
+                        eur_spent, bought = 0.0, list()
                         for _, r in grp.iterrows():
                             t = str(r.get("type", "")).strip().lower()
                             if t in ["hybridearnwithdrawal", "hybridearndeposit", "transfer"]:
