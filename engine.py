@@ -199,6 +199,7 @@ def get_logo_url(sym):
     base = s.split(".")[0].upper()
     return "https://financialmodelingprep.com" + base + ".png"
 
+
 def load_files(files):
     xo, kp, items = list(), list(), list()
     for f in files:
