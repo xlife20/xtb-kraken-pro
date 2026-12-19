@@ -5,6 +5,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from engine import gh_load_json, gh_save_json
+from trading_engine import render_quantfury_trading
+
 
 def _clean_num(val):
     if val is None:
@@ -21,6 +23,12 @@ def _clean_num(val):
     except Exception:
         return 0.0
 
+
+def _hud_card(col, title, val, sub, val_color="#FFF"):
+    html = f'<div class="hud"><div class="t-sm">{title}</div><div class="v-lg" style="color:{val_color}">{val}</div><div class="t-sm">{sub}</div></div>'
+    col.markdown(html, unsafe_allow_html=True)
+
+
 def parse_quantfury_pdfs(uploaded_files):
     cash_events = []
     closed_positions = []
@@ -31,7 +39,6 @@ def parse_quantfury_pdfs(uploaded_files):
         with pdfplumber.open(f) as pdf:
             full_text = "\n".join((p.extract_text() or "") for p in pdf.pages)
 
-            # 1. Raport Cuenta en efectivo (Depuneri / Retrageri)
             if "Estado de la cuenta en efectivo" in full_text:
                 for page in pdf.pages:
                     tables = page.extract_tables() or []
@@ -49,7 +56,6 @@ def parse_quantfury_pdfs(uploaded_files):
                                         "Suma_USD": val,
                                     })
 
-            # 2. Raport Historial de trading (Posiciones Cerradas)
             elif "Informe del historial de trading" in full_text:
                 cur_sym = ""
                 cur_dir = ""
@@ -67,7 +73,6 @@ def parse_quantfury_pdfs(uploaded_files):
                         if not line_s:
                             continue
 
-                        # Linie de total pozitie
                         if line_s.startswith("Total"):
                             m_tot = re.search(r"([+\-]\s*[\$₮F¥]?\s*[\d,.]+)\s*$", line_s)
                             pnl_tot = _clean_num(m_tot.group(1)) if m_tot else cur_legs_pnl
@@ -88,13 +93,12 @@ def parse_quantfury_pdfs(uploaded_files):
                             cur_open_price, cur_close_price, cur_max_val, cur_legs_pnl = 0.0, 0.0, 0.0, 0.0
                             continue
 
-                        # Linie de tranzactie: SIMBOL  DD/MM/YYYY HH:MM:SS AM/PM UTC  ACTIUNE ...
                         m = re.match(
                             r"^([A-Z0-9]+/[A-Z0-9]+)\s+(\d{2}/\d{2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+[AP]M\s+UTC)\s+((?:COMPRAR|VENDER)\s*\((?:abrir|añadir|reducir|cerrar)\))\s+([\d,.]+)\s+([\d,.]+)\s+[A-Z0-9]+\s+([\$₮F¥]?[\d,.]+)(?:\s+([+\-][\$₮F¥]?[\d,.]+))?$",
                             line_s,
                         )
                         if m:
-                            sym, dt_str, act, pr_s, qty_s, val_s, pnl_s = m.groups()
+                            sym, dt_str, act, pr_s, _, val_s, pnl_s = m.groups()
                             pr = _clean_num(pr_s)
                             val = _clean_num(val_s)
                             pnl_leg = _clean_num(pnl_s) if pnl_s else 0.0
@@ -119,34 +123,11 @@ def parse_quantfury_pdfs(uploaded_files):
 
     return {"cash": cash_events, "trades": closed_positions}
 
-def render_quantfury_tab():
+
+def render_quantfury_tab(get_logo_url_fn):
     qf_data = gh_load_json("quantfury_data.json", {"cash": [], "trades": []})
     cash_list = qf_data.get("cash", [])
     trades_list = qf_data.get("trades", [])
-
-    st.markdown(
-        '<div class="hud"><div class="t-sm">📊 QUANTFURY // EVIDENȚĂ DEPUNERI, OPERAȚIUNI & RANDAMENT</div></div>',
-        unsafe_allow_html=True,
-    )
-
-    with st.expander("📥 Încarcă / Actualizează Rapoartele PDF Quantfury", expanded=(len(trades_list) == 0)):
-        qf_files = st.file_uploader(
-            "Selectează PDF-urile din Quantfury (Estado de la cuenta en efectivo + Informe del historial de trading):",
-            type=["pdf"],
-            accept_multiple_files=True,
-            key="qf_uploader",
-        )
-        c_imp, c_del = st.columns((2, 1))
-        if qf_files and c_imp.button("🚀 Procesează și Salvează pe GitHub", use_container_width=True):
-            parsed = parse_quantfury_pdfs(qf_files)
-            new_cash = parsed["cash"] if parsed["cash"] else cash_list
-            new_trades = parsed["trades"] if parsed["trades"] else trades_list
-            gh_save_json("quantfury_data.json", {"cash": new_cash, "trades": new_trades})
-            st.success(f"Importat: {len(new_cash)} mișcări numerar și {len(new_trades)} poziții închise!")
-            st.rerun()
-        if c_del.button("🗑️ Resetează datele Quantfury", use_container_width=True):
-            gh_save_json("quantfury_data.json", {"cash": [], "trades": []})
-            st.rerun()
 
     df_c = pd.DataFrame(cash_list) if cash_list else pd.DataFrame()
     df_t = pd.DataFrame(trades_list) if trades_list else pd.DataFrame()
@@ -163,97 +144,102 @@ def render_quantfury_tab():
     avg_roi = df_t["Randament_Pct"].mean() if not df_t.empty else 0.0
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.markdown(
-        f'<div class="hud"><div class="t-sm">DEPUNERI vs RETRAGERI</div>'
-        f'<div class="v-lg" style="color:#00F3FF">${tot_dep:,.2f}</div>'
-        f'<div class="t-sm">Retras: <b>${tot_ret:,.2f}</b> • Net: <b>${net_invested:,.2f}</b></div></div>',
-        unsafe_allow_html=True,
-    )
+    _hud_card(k1, "DEPUNERI vs RETRAGERI", f"${tot_dep:,.2f}", f"Retras: ${tot_ret:,.2f} • Net: ${net_invested:,.2f}", "#00F3FF")
     pnl_col = "#00FF66" if tot_pnl >= 0 else "#FF5722"
-    k2.markdown(
-        f'<div class="hud"><div class="t-sm">PROFIT / PIERDERE TRADING</div>'
-        f'<div class="v-lg" style="color:{pnl_col}">${tot_pnl:+,.2f}</div>'
-        f'<div class="t-sm">{tot_trades} poziții închise</div></div>',
-        unsafe_allow_html=True,
-    )
-    k3.markdown(
-        f'<div class="hud"><div class="t-sm">RATĂ DE SUCCES (WIN RATE)</div>'
-        f'<div class="v-lg">{win_rate:.1f}%</div>'
-        f'<div class="t-sm"><span style="color:#00FF66">{wins} câștigate</span> / <span style="color:#FF5722">{losses} pierdute</span></div></div>',
-        unsafe_allow_html=True,
-    )
-    k4.markdown(
-        f'<div class="hud"><div class="t-sm">RANDAMENT MEDIU / OPERAȚIUNE</div>'
-        f'<div class="v-lg" style="color:{"#00FF66" if avg_roi>=0 else "#FF5722"}">{avg_roi:+.2f}%</div>'
-        f'<div class="t-sm">Comisioane economisite: 0%</div></div>',
-        unsafe_allow_html=True,
-    )
+    _hud_card(k2, "PROFIT / PIERDERE TRADING", f"${tot_pnl:+,.2f}", f"{tot_trades} poziții închise", pnl_col)
+    _hud_card(k3, "RATĂ DE SUCCES (WIN RATE)", f"{win_rate:.1f}%", f"{wins} câștigate / {losses} pierdute")
+    roi_col = "#00FF66" if avg_roi >= 0 else "#FF5722"
+    _hud_card(k4, "RANDAMENT MEDIU / OPERAȚIUNE", f"{avg_roi:+.2f}%", "Comisioane: 0.00% (Quantfury)", roi_col)
 
-    if not df_t.empty:
-        # Grafic evolutie cumulativa PnL
-        df_t["PnL_Cumulat"] = df_t["PnL_USD"].cumsum()
-        fig = go.Figure()
-        fig.add_trace(
-            go.Scatter(
-                x=list(range(1, len(df_t) + 1)),
-                y=df_t["PnL_Cumulat"],
-                mode="lines",
-                fill="tozeroy",
-                line=dict(color="#00F3FF", width=2),
-                name="PnL Cumulat ($)",
+    sub_trd, sub_rep = st.tabs(["⚡ Semnale Trading Live (Long & Short)", "📊 Rapoarte PDF & Istoric Cont"])
+
+    with sub_trd:
+        render_quantfury_trading(get_logo_url_fn)
+
+    with sub_rep:
+        with st.expander("📥 Încarcă / Actualizează Rapoartele PDF Quantfury", expanded=(len(trades_list) == 0)):
+            qf_files = st.file_uploader(
+                "Selectează PDF-urile din Quantfury (Estado de la cuenta en efectivo + Informe del historial de trading):",
+                type=["pdf"],
+                accept_multiple_files=True,
+                key="qf_uploader",
             )
-        )
-        fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8")
-        fig.update_layout(
-            title="Evoluția Cumulată a Profitului/Pierderii ($)",
-            paper_bgcolor="#0B0E14",
-            plot_bgcolor="#0B0E14",
-            font_color="#E2E8F0",
-            height=300,
-            margin=dict(l=10, r=10, t=35, b=10),
-        )
-        st.plotly_chart(fig, use_container_width=True)
+            c_imp, c_del = st.columns((2, 1))
+            if qf_files and c_imp.button("🚀 Procesează și Salvează pe GitHub", use_container_width=True):
+                parsed = parse_quantfury_pdfs(qf_files)
+                new_cash = parsed["cash"] if parsed["cash"] else cash_list
+                new_trades = parsed["trades"] if parsed["trades"] else trades_list
+                gh_save_json("quantfury_data.json", {"cash": new_cash, "trades": new_trades})
+                st.success(f"Importat: {len(new_cash)} mișcări numerar și {len(new_trades)} poziții închise!")
+                st.rerun()
+            if c_del.button("🗑️ Resetează datele Quantfury", use_container_width=True):
+                gh_save_json("quantfury_data.json", {"cash": [], "trades": []})
+                st.rerun()
 
-        st.markdown("**📌 RANDAMENT PE FIECARE ACTIV TRANZACȚIONAT**")
-        grp_sym = (
-            df_t.groupby("Simbol", as_index=False)
-            .agg(
-                Operatiuni=("PnL_USD", "count"),
-                Castigate=("PnL_USD", lambda s: (s > 0).sum()),
-                Pierdute=("PnL_USD", lambda s: (s < 0).sum()),
-                Profit_Pierdere_USD=("PnL_USD", "sum"),
-                Randament_Mediu_Pct=("Randament_Pct", "mean"),
+        if not df_t.empty:
+            df_t["PnL_Cumulat"] = df_t["PnL_USD"].cumsum()
+            fig = go.Figure()
+            fig.add_trace(
+                go.Scatter(
+                    x=list(range(1, len(df_t) + 1)),
+                    y=df_t["PnL_Cumulat"],
+                    mode="lines",
+                    fill="tozeroy",
+                    line=dict(color="#00F3FF", width=2),
+                    name="PnL Cumulat ($)",
+                )
             )
-            .sort_values("Profit_Pierdere_USD", ascending=False)
-        )
-        grp_sym["Win_Rate_%"] = (grp_sym["Castigate"] / grp_sym["Operatiuni"] * 100).round(1)
-        grp_sym["Profit_Pierdere_USD"] = grp_sym["Profit_Pierdere_USD"].apply(lambda v: f"${v:+,.2f}")
-        grp_sym["Randament_Mediu_Pct"] = grp_sym["Randament_Mediu_Pct"].apply(lambda v: f"{v:+.2f}%")
-        st.dataframe(grp_sym, use_container_width=True, hide_index=True)
+            fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8")
+            fig.update_layout(
+                title="Evoluția Cumulată a Profitului/Pierderii ($)",
+                paper_bgcolor="#0B0E14",
+                plot_bgcolor="#0B0E14",
+                font_color="#E2E8F0",
+                height=300,
+                margin=dict(l=10, r=10, t=35, b=10),
+            )
+            st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown("**📋 ISTORIC COMPLET OPERAȚIUNI & RANDAMENT INDIVIDUAL**")
-        f1, f2 = st.columns((2, 1))
-        syms_avail = ["Toate"] + sorted(df_t["Simbol"].unique().tolist())
-        sel_s = f1.selectbox("Filtrează după activ:", syms_avail)
-        sel_res = f2.selectbox("Filtrează după rezultat:", ["Toate", "Doar Câștigătoare (+)", "Doar Pierzătoare (-)"])
+            st.markdown("**📌 RANDAMENT PE FIECARE ACTIV TRANZACȚIONAT**")
+            grp_sym = (
+                df_t.groupby("Simbol", as_index=False)
+                .agg(
+                    Operatiuni=("PnL_USD", "count"),
+                    Castigate=("PnL_USD", lambda s: (s > 0).sum()),
+                    Pierdute=("PnL_USD", lambda s: (s < 0).sum()),
+                    Profit_Pierdere_USD=("PnL_USD", "sum"),
+                    Randament_Mediu_Pct=("Randament_Pct", "mean"),
+                )
+                .sort_values("Profit_Pierdere_USD", ascending=False)
+            )
+            grp_sym["Win_Rate_%"] = (grp_sym["Castigate"] / grp_sym["Operatiuni"] * 100).round(1)
+            grp_sym["Profit_Pierdere_USD"] = grp_sym["Profit_Pierdere_USD"].apply(lambda v: f"${v:+,.2f}")
+            grp_sym["Randament_Mediu_Pct"] = grp_sym["Randament_Mediu_Pct"].apply(lambda v: f"{v:+.2f}%")
+            st.dataframe(grp_sym, use_container_width=True, hide_index=True)
 
-        df_show = df_t.copy()
-        if sel_s != "Toate":
-            df_show = df_show[df_show["Simbol"] == sel_s]
-        if sel_res == "Doar Câștigătoare (+)":
-            df_show = df_show[df_show["PnL_USD"] > 0]
-        elif sel_res == "Doar Pierzătoare (-)":
-            df_show = df_show[df_show["PnL_USD"] < 0]
+            st.markdown("**📋 ISTORIC COMPLET OPERAȚIUNI & RANDAMENT INDIVIDUAL**")
+            f1, f2 = st.columns((2, 1))
+            syms_avail = ["Toate"] + sorted(df_t["Simbol"].unique().tolist())
+            sel_s = f1.selectbox("Filtrează după activ:", syms_avail)
+            sel_res = f2.selectbox("Filtrează după rezultat:", ["Toate", "Doar Câștigătoare (+)", "Doar Pierzătoare (-)"])
 
-        df_show = df_show.iloc[::-1].copy()
-        df_show["Capital"] = df_show["Capital_USD"].apply(lambda v: f"${v:,.2f}")
-        df_show["Profit/Pierdere"] = df_show["PnL_USD"].apply(lambda v: f"${v:+,.2f}")
-        df_show["Randament"] = df_show["Randament_Pct"].apply(lambda v: f"{v:+.2f}%")
-        cols_disp = ["Data_Inchidere", "Simbol", "Directie", "Capital", "Pret_Intrare", "Pret_Iesire", "Profit/Pierdere", "Randament"]
-        st.dataframe(df_show[cols_disp], use_container_width=True, hide_index=True)
+            df_show = df_t.copy()
+            if sel_s != "Toate":
+                df_show = df_show[df_show["Simbol"] == sel_s]
+            if sel_res == "Doar Câștigătoare (+)":
+                df_show = df_show[df_show["PnL_USD"] > 0]
+            elif sel_res == "Doar Pierzătoare (-)":
+                df_show = df_show[df_show["PnL_USD"] < 0]
 
-    if not df_c.empty:
-        st.markdown("**💳 ISTORIC DEPUNERI ȘI RETRAGERI (CUENTA EN EFECTIVO)**")
-        df_c_disp = df_c.copy()
-        df_c_disp["Suma"] = df_c_disp["Suma_USD"].apply(lambda v: f"${v:,.2f}")
-        st.dataframe(df_c_disp[["Data", "Tip", "Detalii", "Suma"]], use_container_width=True, hide_index=True)
+            df_show = df_show.iloc[::-1].copy()
+            df_show["Capital"] = df_show["Capital_USD"].apply(lambda v: f"${v:,.2f}")
+            df_show["Profit/Pierdere"] = df_show["PnL_USD"].apply(lambda v: f"${v:+,.2f}")
+            df_show["Randament"] = df_show["Randament_Pct"].apply(lambda v: f"{v:+.2f}%")
+            cols_disp = ["Data_Inchidere", "Simbol", "Directie", "Capital", "Pret_Intrare", "Pret_Iesire", "Profit/Pierdere", "Randament"]
+            st.dataframe(df_show[cols_disp], use_container_width=True, hide_index=True)
+
+        if not df_c.empty:
+            st.markdown("**💳 ISTORIC DEPUNERI ȘI RETRAGERI (CUENTA EN EFECTIVO)**")
+            df_c_disp = df_c.copy()
+            df_c_disp["Suma"] = df_c_disp["Suma_USD"].apply(lambda v: f"${v:,.2f}")
+            st.dataframe(df_c_disp[["Data", "Tip", "Detalii", "Suma"]], use_container_width=True, hide_index=True)
