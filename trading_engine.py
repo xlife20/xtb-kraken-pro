@@ -5,6 +5,8 @@ from plotly.subplots import make_subplots
 import streamlit as st
 import yfinance as yf
 
+from engine import gh_load_json, gh_save_json
+
 DEFAULT_CRYPTO_TRADING = [
     "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR",
     "ADA-EUR", "DOGE-EUR", "AVAX-EUR", "LINK-EUR", "DOT-EUR"
@@ -29,12 +31,6 @@ def _calc_atr(df, period=14):
 
 @st.cache_data(ttl=300)
 def analyze_short_term(sym, mode="INTRADAY"):
-    """
-    mode:
-      - 'SCALP': interval 15m (tranzactii de cateva ore)
-      - 'INTRADAY': interval 1h (tranzactii 1-2 zile - recomandat)
-      - 'SWING': interval 4h (tranzactii 2-7 zile - precizie ridicata)
-    """
     try:
         s = sym.strip().upper()
         if "-" not in s:
@@ -82,7 +78,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
         macd = float(df["MACD"].iloc[-1])
         macd_sig = float(df["MACD_SIG"].iloc[-1])
 
-        # Scor de probabilitate (0 - 100) pentru intrare LONG (Spot)
         score = 50
         reasons = []
 
@@ -109,7 +104,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
 
         score = max(0, min(100, score))
 
-        # Niveluri calculate din ATR (volatilitate reala)
         entry_zone = round(min(cur, (cur + bb_low) / 2) if score >= 65 else bb_low, 4 if cur < 5 else 2)
         stop_loss = round(cur - atr * sl_mult, 4 if cur < 5 else 2)
         take_profit = round(max(cur + atr * tp_mult, bb_up), 4 if cur < 5 else 2)
@@ -118,9 +112,8 @@ def analyze_short_term(sym, mode="INTRADAY"):
         pot_risk_pct = ((cur - stop_loss) / cur) * 100
         rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
 
-        # Semnal final
         if score >= 70 and pot_gain_pct > 1.2:
-            action = "🟢 INTRĂ ACUM (LONG SPOT)"
+            action = "🟢 INTRĂ ACUM (LONG)"
             status = "BUY"
         elif score <= 30 or rsi >= 70 or cur >= bb_up * 0.998:
             action = "🔴 IEȘI / MARCHEAZĂ PROFIT"
@@ -154,16 +147,37 @@ def analyze_short_term(sym, mode="INTRADAY"):
         }
     except Exception:
         return None
-
-
 def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_fn):
+    if "trd_coins" not in st.session_state:
+        raw_tc = gh_load_json("trading_coins.json", DEFAULT_CRYPTO_TRADING.copy())
+        st.session_state.trd_coins = list(dict.fromkeys([
+            (x.strip().upper() if "-" in x else f"{x.strip().upper()}-EUR")
+            for x in raw_tc if x.strip()
+        ]))
+
     st.markdown(
-        '<div class="hud"><div class="t-sm">⚡ KRAKEN SHORT-TERM TRADING (SPOT • INTRARE & IEȘIRE PE INDICATORI)</div>'
+        '<div class="hud"><div class="t-sm">⚡ KRAKEN SHORT-TERM TRADING (INTRARE & IEȘIRE PE INDICATORI)</div>'
         '<div style="font-size:0.85rem;color:#94A3B8;margin-top:4px;">Strategie: <b>Bollinger Bands (20,2) + RSI (14) + EMA 9/21 + ATR Risk Management</b> • Comision Kraken Pro estimat: ~0.50% dus-întors</div></div>',
         unsafe_allow_html=True,
     )
 
-    # Butoane pentru diferentierea stilului de operare
+    with st.expander("➕ Gestionează lista de monede pentru Trading (Se salvează automat pe GitHub)", expanded=False):
+        t1, t2, t3 = st.columns((2, 1, 1))
+        new_c = t1.text_input("Adaugă monedă (ex: SUI-EUR, NEAR-EUR, PEPE-EUR):", "")
+        if t2.button("➕ Adaugă monedă", use_container_width=True) and new_c.strip():
+            c_clean = new_c.strip().upper()
+            if "-" not in c_clean:
+                c_clean = f"{c_clean}-EUR"
+            if c_clean not in st.session_state.trd_coins and len(st.session_state.trd_coins) < 25:
+                st.session_state.trd_coins.append(c_clean)
+                gh_save_json("trading_coins.json", st.session_state.trd_coins)
+                st.rerun()
+        rem_c = t3.selectbox("Șterge monedă:", ["---"] + st.session_state.trd_coins)
+        if rem_c != "---":
+            st.session_state.trd_coins.remove(rem_c)
+            gh_save_json("trading_coins.json", st.session_state.trd_coins)
+            st.rerun()
+
     m1, m2, m3, m4 = st.columns((1.1, 1.1, 1.1, 1.2))
     if "trd_mode" not in st.session_state:
         st.session_state.trd_mode = "INTRADAY"
@@ -184,14 +198,7 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     }
     st.caption(f"Mod activ: **{mode_labels[st.session_state.trd_mode]}**")
 
-    # Lista monede: cele detinute in Kraken + lista standard crypto
-    krk_owned_syms = []
-    if not df_kp.empty and "Simbol" in df_kp.columns:
-        krk_owned_syms = [
-            s.strip().upper() for s in df_kp["Simbol"].tolist()
-            if s and "USDC" not in s.upper() and "USDT" not in s.upper()
-        ]
-    coins = list(dict.fromkeys(krk_owned_syms + DEFAULT_CRYPTO_TRADING))
+    coins = st.session_state.trd_coins if st.session_state.trd_coins else DEFAULT_CRYPTO_TRADING
 
     results = {}
     for c_sym in coins:
@@ -215,19 +222,14 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     sel_coin = c_sel.selectbox("Selectează moneda pentru planul de tranzacționare:", filtered_coins)
     r = results[sel_coin]
 
-    # Calcul profit net estimat dupa comision Kraken Pro (~0.5% dus-intors)
     fee_eur = round(trade_budget * 0.005, 2)
     net_profit_eur = round((trade_budget * (r["gain_pct"] / 100)) - fee_eur, 2)
     max_loss_eur = round((trade_budget * (r["risk_pct"] / 100)) + fee_eur, 2)
 
-    avg_k = owned_avg.get(sel_coin, 0.0)
-    qty_k = owned_qty.get(sel_coin, 0.0)
-    pos_txt = f"Deții deja: {format_qty_fn(qty_k)} buc (Preț mediu: {avg_k} €)" if qty_k > 0 else "Nu deții această monedă momentan"
-
     border_col = "#00FF66" if r["status"] == "BUY" else ("#FF5722" if r["status"] == "SELL" else "#38BDF8")
     st.markdown(
         f'<div class="hud" style="border-left:5px solid {border_col};">'
-        f'<div class="t-sm">{r["sym"]} • Scor Probabilitate: <b>{r["score"]}/100</b> • {pos_txt}</div>'
+        f'<div class="t-sm">{r["sym"]} • Scor Probabilitate: <b>{r["score"]}/100</b></div>'
         f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
         f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">Motiv: {" | ".join(r["reasons"])}</div>'
         f'</div>',
@@ -294,7 +296,6 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
         tbl_rows.append({
             "Logo": get_logo_url_fn(k_sym),
             "Monedă": k_sym,
-            "Deținut": "Da ✅" if k_sym in krk_owned_syms else "Nu",
             "Preț Acum": f"{d['cur']} €",
             "Scor": f"{d['score']}/100",
             "RSI": f"{d['rsi']}%",
