@@ -110,7 +110,7 @@ def analyze_short_term(sym, mode="INTRADAY"):
         s = f"{base}-USD"
 
         if mode == "SCALP":
-            period, interval, tp_mult, sl_mult = "5d", "5m", 2.0, 1.0
+            period, interval, tp_mult, sl_mult = "5d", "5m", 4.5, 2.0
         elif mode == "SWING":
             period, interval, tp_mult, sl_mult = "60d", "1h", 3.6, 1.8
         else:
