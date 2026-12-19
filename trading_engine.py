@@ -14,8 +14,10 @@ DEFAULT_CRYPTO_TRADING = [
     "RENDER", "DOGE", "ADA", "AVAX", "LINK"
 ]
 
+
 def _calc_ema(series, span):
     return series.ewm(span=span, adjust=False).mean()
+
 
 def _calc_rsi(series, period=14):
     d = series.diff()
@@ -24,6 +26,7 @@ def _calc_rsi(series, period=14):
     rs = gain / loss.replace(0, np.nan)
     return (100 - (100 / (1 + rs))).fillna(50)
 
+
 def _calc_stoch_rsi(rsi_series, period=14, smooth_k=3):
     min_rsi = rsi_series.rolling(period).min()
     max_rsi = rsi_series.rolling(period).max()
@@ -31,12 +34,14 @@ def _calc_stoch_rsi(rsi_series, period=14, smooth_k=3):
     stoch = ((rsi_series - min_rsi) / denom) * 100
     return stoch.rolling(smooth_k).mean().fillna(50)
 
+
 def _calc_atr(df, period=14):
     high_low = df["High"] - df["Low"]
     high_close = (df["High"] - df["Close"].shift()).abs()
     low_close = (df["Low"] - df["Close"].shift()).abs()
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
     return tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+
 
 def _calc_adx(df, period=14):
     up_move = df["High"].diff()
@@ -49,20 +54,27 @@ def _calc_adx(df, period=14):
     dx = (abs(plus_di - minus_di) / (plus_di + minus_di).replace(0, np.nan)) * 100
     return dx.ewm(alpha=1/period, adjust=False).mean().fillna(20)
 
+
 def _calc_vwap(df, window=24):
     tp = (df["High"] + df["Low"] + df["Close"]) / 3.0
     vol = df["Volume"].replace(0, np.nan)
     vwap = (tp * vol).rolling(window, min_periods=1).sum() / vol.rolling(window, min_periods=1).sum()
     return vwap.fillna(df["Close"])
 
-@st.cache_data(ttl=60)
-def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow_short=True):
+
+def _hud_card(col, title, val, sub, val_color="#FFF"):
+    html = f'<div class="hud"><div class="t-sm">{title}</div><div class="v-lg" style="color:{val_color}">{val}</div><div class="t-sm">{sub}</div></div>'
+    col.markdown(html, unsafe_allow_html=True)
+
+
+@st.cache_data(ttl=30)
+def analyze_short_term(sym, mode="INTRADAY"):
     try:
         base = sym.strip().upper().split("-")[0].split("/")[0]
-        s = f"{base}-{quote_ccy}"
+        s = f"{base}-USD"
 
         if mode == "SCALP":
-            period, interval, tp_mult, sl_mult = "14d", "15m", 2.4, 1.2
+            period, interval, tp_mult, sl_mult = "5d", "5m", 2.0, 1.0
         elif mode == "SWING":
             period, interval, tp_mult, sl_mult = "60d", "1h", 3.6, 1.8
         else:
@@ -133,7 +145,7 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
             long_reasons.append("Momentum EMA9>21 & MACD+")
         if cur > vwap:
             long_score += 8
-            long_reasons.append("Preț peste VWAP (Cumpărători activi)")
+            long_reasons.append("Preț peste VWAP")
         if cur > ema200:
             long_score += 6
             long_reasons.append("Trend major bullish (>EMA200)")
@@ -161,7 +173,7 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
             short_reasons.append("Momentum EMA9<21 & MACD-")
         if cur < vwap:
             short_score += 8
-            short_reasons.append("Preț sub VWAP (Presiune vânzare)")
+            short_reasons.append("Preț sub VWAP")
         if cur < ema200:
             short_score += 6
             short_reasons.append("Trend major bearish (<EMA200)")
@@ -175,7 +187,7 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
         long_score = max(0, min(100, long_score))
         short_score = max(0, min(100, short_score))
 
-        if allow_short and short_score > long_score and short_score >= 55:
+        if short_score > long_score and short_score >= 55:
             direction = "SHORT"
             score = short_score
             reasons = short_reasons if short_reasons else ["Zonă de rezistență pe termen scurt"]
@@ -185,7 +197,7 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
             reasons = long_reasons if long_reasons else ["Consolidare / Așteptare suport"]
 
         dec = 4 if cur < 5 else 2
-        min_req_gain = 0.8 if fee_pct == 0 else 1.3
+        min_req_gain = 0.6 if mode == "SCALP" else 0.8
 
         if direction == "LONG":
             entry_zone = round(min(cur, (cur + bb_low) / 2) if score >= 65 else bb_low, dec)
@@ -232,8 +244,6 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
             "adx": round(adx, 1),
             "vwap": round(vwap, dec),
             "vol_ratio": round(vol_ratio, 2),
-            "bb_low": round(bb_low, dec),
-            "bb_up": round(bb_up, dec),
             "score": score,
             "action": action,
             "status": status,
@@ -247,7 +257,7 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
         }
     except Exception:
         return None
-def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_fn):
+def render_quantfury_trading(get_logo_url_fn):
     if "trd_coins" not in st.session_state:
         raw_tc = gh_load_json("trading_coins.json", DEFAULT_CRYPTO_TRADING.copy())
         st.session_state.trd_coins = list(dict.fromkeys([
@@ -255,38 +265,23 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
             for x in raw_tc if x.strip()
         ]))
 
-    b_col1, b_col2 = st.columns((2.2, 0.8))
-    broker = b_col1.radio(
-        "Platformă / Mod Operare:",
-        ["💎 Quantfury (USD • Long & Short • 0% Fee)", "🪙 Kraken Pro (EUR • Doar Long • 0.50% Fee)"],
-        horizontal=True,
-    )
-    if b_col2.button("🔄 Actualizează Prețuri Live", use_container_width=True, key="trd_refresh_btn"):
+    now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
+    h1, h2 = st.columns((3, 1))
+    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee)** | Actualizat: `{now_str}` (Cache 30s)")
+    if h2.button("🔄 Actualizează Prețuri Live", use_container_width=True, key="qf_refresh_btn"):
         analyze_short_term.clear()
         st.rerun()
 
-    is_qf = "Quantfury" in broker
-    quote_ccy = "USD" if is_qf else "EUR"
-    ccy_sym = "$" if is_qf else "€"
-    fee_pct = 0.0 if is_qf else 0.005
-    now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
-
-    st.markdown(
-        f'<div class="hud"><div class="t-sm">⚡ PRO MULTI-INDICATOR TRADING ({quote_ccy} • AUTO-REFRESH: 1 MIN • ACTUALIZAT: {now_str})</div>'
-        f'<div style="font-size:0.85rem;color:#94A3B8;margin-top:4px;">Filtre active: <b>Bollinger + RSI + StochRSI + EMA 9/21/200 + VWAP + ADX + Volum</b> • Comision: <b>{"0.00% (Quantfury)" if is_qf else "~0.50% (Kraken Pro)"}</b></div></div>',
-        unsafe_allow_html=True,
-    )
-
-    with st.expander("➕ Gestionează lista de monede pentru Trading (Se salvează automat pe GitHub)", expanded=False):
+    with st.expander("➕ Gestionează lista de active pentru Quantfury (Salvare automată GitHub)", expanded=False):
         t1, t2, t3 = st.columns((2, 1, 1))
-        new_c = t1.text_input("Adaugă simbol monedă (ex: SUI, NEAR, PEPE, XRP):", "")
-        if t2.button("➕ Adaugă monedă", use_container_width=True) and new_c.strip():
+        new_c = t1.text_input("Adaugă simbol (ex: SUI, NEAR, PEPE, XRP):", "")
+        if t2.button("➕ Adaugă", use_container_width=True) and new_c.strip():
             c_clean = new_c.strip().upper().split("-")[0].split("/")[0]
             if c_clean not in st.session_state.trd_coins and len(st.session_state.trd_coins) < 25:
                 st.session_state.trd_coins.append(c_clean)
                 gh_save_json("trading_coins.json", st.session_state.trd_coins)
                 st.rerun()
-        rem_c = t3.selectbox("Șterge monedă:", ["---"] + st.session_state.trd_coins)
+        rem_c = t3.selectbox("Șterge simbol:", ["---"] + st.session_state.trd_coins)
         if rem_c != "---":
             st.session_state.trd_coins.remove(rem_c)
             gh_save_json("trading_coins.json", st.session_state.trd_coins)
@@ -296,17 +291,17 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     if "trd_mode" not in st.session_state:
         st.session_state.trd_mode = "INTRADAY"
 
-    if m1.button("⚡ Scalping Rapid (15m)", use_container_width=True):
+    if m1.button("⚡ Scalping (5m)", use_container_width=True):
         st.session_state.trd_mode = "SCALP"
-    if m2.button("🔥 Intraday Recomandat (1H)", use_container_width=True):
+    if m2.button("🔥 Intraday (1H)", use_container_width=True):
         st.session_state.trd_mode = "INTRADAY"
-    if m3.button("🌊 Swing Scurt (4H)", use_container_width=True):
+    if m3.button("🌊 Swing (4H)", use_container_width=True):
         st.session_state.trd_mode = "SWING"
 
-    trade_budget = m4.number_input(f"Mărime Poziție ({ccy_sym}):", 10.0, 50000.0, 50.0 if is_qf else 100.0, 10.0)
+    trade_budget = m4.number_input("Mărime Poziție ($):", 10.0, 50000.0, 50.0, 10.0)
 
     mode_labels = {
-        "SCALP": "⚡ SCALPING RAPID (15 minute • Țintă: câteva ore)",
+        "SCALP": "⚡ SCALPING RAPID (5 minute • Mișcări scurte)",
         "INTRADAY": "🔥 INTRADAY STANDARD (1 oră • Țintă: 1–2 zile)",
         "SWING": "🌊 SWING SCURT (4 ore • Țintă: 2–7 zile)",
     }
@@ -316,7 +311,7 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
 
     results = {}
     for c_sym in coins:
-        res = analyze_short_term(c_sym, st.session_state.trd_mode, quote_ccy, fee_pct, allow_short=is_qf)
+        res = analyze_short_term(c_sym, st.session_state.trd_mode)
         if res:
             results[res["sym"]] = res
 
@@ -333,51 +328,31 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     if not filtered_coins:
         filtered_coins = list(results.keys())
 
-    sel_coin = c_sel.selectbox("Selectează moneda pentru planul de tranzacționare:", filtered_coins)
+    sel_coin = c_sel.selectbox("Selectează activul pentru planul de tranzacționare:", filtered_coins)
     r = results[sel_coin]
 
-    fee_val = round(trade_budget * fee_pct, 2)
-    net_profit_val = round((trade_budget * (r["gain_pct"] / 100)) - fee_val, 2)
-    max_loss_val = round((trade_budget * (r["risk_pct"] / 100)) + fee_val, 2)
+    net_profit_val = round(trade_budget * (r["gain_pct"] / 100), 2)
+    max_loss_val = round(trade_budget * (r["risk_pct"] / 100), 2)
 
     is_short = r["direction"] == "SHORT"
-    dir_badge = "🔴 SHORT (VENDER — Pariezi pe scădere)" if is_short else "🟢 LONG (COMPRAR — Pariezi pe creștere)"
+    dir_badge = "🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"
     border_col = "#FF5722" if is_short else "#00FF66"
 
     st.markdown(
         f'<div class="hud" style="border-left:5px solid {border_col};">'
-        f'<div class="t-sm">{r["sym"]} • Direcție: <b>{dir_badge}</b> • Scor Confluență: <b>{r["score"]}/100</b> • VWAP: <b>{r["vwap"]} {ccy_sym}</b> • ADX: <b>{r["adx"]}</b></div>'
+        f'<div class="t-sm">{r["sym"]} • Direcție: <b>{dir_badge}</b> • Scor: <b>{r["score"]}/100</b> • VWAP: <b>{r["vwap"]} $</b> • ADX: <b>{r["adx"]}</b></div>'
         f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
-        f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">Indicatori confirmați: {" | ".join(r["reasons"])}</div>'
+        f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">Indicatori: {" | ".join(r["reasons"])}</div>'
         f'</div>',
         unsafe_allow_html=True,
     )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.markdown(
-        f'<div class="hud"><div class="t-sm">PREȚ, RSI & STOCH</div>'
-        f'<div class="v-lg">{r["cur"]} {ccy_sym}</div>'
-        f'<div class="t-sm">RSI: <b>{r["rsi"]}%</b> • Stoch: <b>{r["stoch_rsi"]:.0f}</b> • Vol: <b>{r["vol_ratio"]}x</b></div></div>',
-        unsafe_allow_html=True,
-    )
-    k2.markdown(
-        f'<div class="hud"><div class="t-sm">{"🔴" if is_short else "🟢"} ZONĂ INTRARE ({r["direction"]} LIMIT)</div>'
-        f'<div class="v-lg" style="color:{"#FF5722" if is_short else "#00FF66"}">{r["entry"]} {ccy_sym}</div>'
-        f'<div class="t-sm">R/R: <b>1:{r["rr"]}</b> • VWAP: {r["vwap"]} {ccy_sym}</div></div>',
-        unsafe_allow_html=True,
-    )
-    k3.markdown(
-        f'<div class="hud"><div class="t-sm">🎯 IEȘIRE PROFIT (TAKE PROFIT)</div>'
-        f'<div class="v-lg" style="color:#00F3FF">{r["tp"]} {ccy_sym}</div>'
-        f'<div class="t-sm">+{r["gain_pct"]}% (Net: +{net_profit_val} {ccy_sym})</div></div>',
-        unsafe_allow_html=True,
-    )
-    k4.markdown(
-        f'<div class="hud"><div class="t-sm">🛡️ PROTECȚIE (STOP LOSS)</div>'
-        f'<div class="v-lg" style="color:#F59E0B">{r["sl"]} {ccy_sym}</div>'
-        f'<div class="t-sm">-{r["risk_pct"]}% (Max risc: -{max_loss_val} {ccy_sym})</div></div>',
-        unsafe_allow_html=True,
-    )
+    _hud_card(k1, "PREȚ, RSI & STOCH", f"{r['cur']} $", f"RSI: {r['rsi']}% • Stoch: {r['stoch_rsi']:.0f} • Vol: {r['vol_ratio']}x")
+    dir_col = "#FF5722" if is_short else "#00FF66"
+    _hud_card(k2, f"{'🔴' if is_short else '🟢'} ZONĂ INTRARE ({r['direction']})", f"{r['entry']} $", f"R/R: 1:{r['rr']} • VWAP: {r['vwap']} $", dir_col)
+    _hud_card(k3, "🎯 TAKE PROFIT", f"{r['tp']} $", f"+{r['gain_pct']}% (Net: +{net_profit_val} $)", "#00F3FF")
+    _hud_card(k4, "🛡️ STOP LOSS", f"{r['sl']} $", f"-{r['risk_pct']}% (Risc: -{max_loss_val} $)", "#F59E0B")
 
     dfp = r["df"].tail(120)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04, row_heights=[0.75, 0.25])
@@ -394,9 +369,9 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["BB_UP"], name="BB Sup", line=dict(color="rgba(148,163,184,0.35)", dash="dot")), row=1, col=1)
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["BB_LOW"], name="BB Inf", line=dict(color="rgba(148,163,184,0.35)", dash="dot")), row=1, col=1)
 
-    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=1.6, annotation_text=f"TAKE PROFIT: {r['tp']} {ccy_sym}", row=1, col=1)
-    fig.add_hline(y=r["entry"], line_color="#FF5722" if is_short else "#00FF66", line_dash="dash", line_width=1.4, annotation_text=f"INTRARE {r['direction']}: {r['entry']} {ccy_sym}", row=1, col=1)
-    fig.add_hline(y=r["sl"], line_color="#F59E0B", line_width=1.6, annotation_text=f"STOP LOSS: {r['sl']} {ccy_sym}", row=1, col=1)
+    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=1.6, annotation_text=f"TP: {r['tp']} $", row=1, col=1)
+    fig.add_hline(y=r["entry"], line_color=dir_col, line_dash="dash", line_width=1.4, annotation_text=f"{r['direction']}: {r['entry']} $", row=1, col=1)
+    fig.add_hline(y=r["sl"], line_color="#F59E0B", line_width=1.6, annotation_text=f"SL: {r['sl']} $", row=1, col=1)
 
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["RSI"], name="RSI", line=dict(color="#A855F7", width=1.5)), row=2, col=1)
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["STOCH_RSI"], name="StochRSI", line=dict(color="#38BDF8", width=1.0, dash="dot")), row=2, col=1)
@@ -405,25 +380,25 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
 
     fig.update_layout(
         paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0",
-        height=460, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=25, b=10), showlegend=False
+        height=440, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=25, b=10), showlegend=False
     )
     st.plotly_chart(fig, use_container_width=True)
 
-    st.markdown(f'<div class="t-sm">📡 RADAR SEMNALE PRO ({quote_ccy} • SORTAT DUPĂ PROBABILITATE)</div>', unsafe_allow_html=True)
+    st.caption("📡 RADAR SEMNALE QUANTFURY (USD • SORTAT DUPĂ SCOR)")
     sorted_res = sorted(results.values(), key=lambda item: item["score"], reverse=True)
     tbl_rows = []
     for d in sorted_res:
         tbl_rows.append({
             "Logo": get_logo_url_fn(d["sym"]),
-            "Monedă": d["sym"],
+            "Activ": d["sym"],
             "Direcție": "🔴 SHORT" if d["direction"] == "SHORT" else "🟢 LONG",
             "Scor": f"{d['score']}/100",
-            "Preț Acum": f"{d['cur']} {ccy_sym}",
-            "VWAP": f"{d['vwap']} {ccy_sym}",
+            "Preț Acum": f"{d['cur']} $",
+            "VWAP": f"{d['vwap']} $",
             "RSI / Stoch": f"{d['rsi']}% / {d['stoch_rsi']:.0f}",
-            "Intrare": f"{d['entry']} {ccy_sym}",
-            "Take Profit": f"{d['tp']} {ccy_sym} (+{d['gain_pct']}%)",
-            "Stop Loss": f"{d['sl']} {ccy_sym} (-{d['risk_pct']}%)",
+            "Intrare": f"{d['entry']} $",
+            "Take Profit": f"{d['tp']} $ (+{d['gain_pct']}%)",
+            "Stop Loss": f"{d['sl']} $ (-{d['risk_pct']}%)",
             "Decizie": d["action"],
         })
     st.dataframe(
