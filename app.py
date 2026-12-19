@@ -19,6 +19,7 @@ from engine import (
     style_pnl_col,
     style_rsi_col,
 )
+from quantfury_engine import render_quantfury_tab
 from trading_engine import render_trading_tab
 
 st.set_page_config(page_title="NEXUS // XTB, Kraken & Watchlist", page_icon="⚡", layout="wide", initial_sidebar_state="collapsed")
@@ -107,7 +108,7 @@ c2.markdown(f'<div class="hud"><div class="t-sm">1. XTB PRINCIPAL</div><div clas
 c3.markdown(f'<div class="hud"><div class="t-sm">2. KRAKEN CRYPTO</div><div class="v-lg" style="color:#F59E0B">{val_krk:,.2f} €</div><div class="t-sm">{len(kraken_owned)} mon. • <span style="color:{col_krk}"><b>{prof_krk:+,.2f} € ({pct_krk:+.1f}%)</b></span></div></div>', unsafe_allow_html=True)
 c4.markdown(f'<div class="hud"><div class="t-sm">3. PORTOFOLIU NOU</div><div class="v-lg" style="color:#A855F7">{val_wl:,.2f} €</div><div class="t-sm">{len(st.session_state.watchlist)} active • <span style="color:{col_wl}"><b>{prof_wl:+,.2f} € ({pct_wl:+.1f}%)</b></span></div></div>', unsafe_allow_html=True)
 
-b1, b2, b3, b4, b5, b6 = st.columns((1.2, 1.0, 1.0, 1.1, 1.0, 0.3))
+b1, b2, b3, b4, b5, b6, b7 = st.columns((1.15, 0.95, 0.95, 1.0, 0.95, 0.95, 0.3))
 if b1.button("🎯 Portofoliu Nou (10-20 Active)", use_container_width=True):
     st.session_state.tab = "WL"
 if b2.button("💼 XTB Principal", use_container_width=True):
@@ -116,9 +117,11 @@ if b3.button("🪙 Kraken Crypto", use_container_width=True):
     st.session_state.tab = "KRK"
 if b4.button("⚡ Trading Kraken", use_container_width=True):
     st.session_state.tab = "TRD"
-if b5.button("📥 Import Rapoarte", use_container_width=True):
+if b5.button("📊 Quantfury", use_container_width=True):
+    st.session_state.tab = "QTF"
+if b6.button("📥 Import Rapoarte", use_container_width=True):
     st.session_state.tab = "IMP"
-if b6.button("🔄", use_container_width=True):
+if b7.button("🔄", use_container_width=True):
     st.cache_data.clear()
     st.rerun()
 
@@ -281,6 +284,9 @@ elif st.session_state.tab == "KRK":
 
 elif st.session_state.tab == "TRD":
     render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url, format_qty)
+
+elif st.session_state.tab == "QTF":
+    render_quantfury_tab()
 
 elif st.session_state.tab == "IMP":
     st.markdown('<div class="hud"><div class="t-sm">📥 IMPORT RAPOARTE & SALVARE PERMANENTĂ PE GITHUB</div></div>', unsafe_allow_html=True)
