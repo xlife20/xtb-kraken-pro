@@ -104,12 +104,13 @@ def analyze_short_term(sym, mode="INTRADAY"):
 
         score = max(0, min(100, score))
 
-        entry_zone = round(min(cur, (cur + bb_low) / 2) if score >= 65 else bb_low, 4 if cur < 5 else 2)
-        stop_loss = round(cur - atr * sl_mult, 4 if cur < 5 else 2)
-        take_profit = round(max(cur + atr * tp_mult, bb_up), 4 if cur < 5 else 2)
+        dec = 4 if cur < 5 else 2
+        entry_zone = round(min(cur, (cur + bb_low) / 2) if score >= 65 else bb_low, dec)
+        stop_loss = round(entry_zone - atr * sl_mult, dec)
+        take_profit = round(max(entry_zone + atr * tp_mult, bb_up), dec)
 
-        pot_gain_pct = ((take_profit - cur) / cur) * 100
-        pot_risk_pct = ((cur - stop_loss) / cur) * 100
+        pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
+        pot_risk_pct = ((entry_zone - stop_loss) / entry_zone) * 100
         rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
 
         if score >= 70 and pot_gain_pct > 1.2:
