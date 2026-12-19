@@ -1,7 +1,9 @@
+from datetime import datetime
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+import pytz
 import streamlit as st
 import yfinance as yf
 
@@ -53,7 +55,7 @@ def _calc_vwap(df, window=24):
     vwap = (tp * vol).rolling(window, min_periods=1).sum() / vol.rolling(window, min_periods=1).sum()
     return vwap.fillna(df["Close"])
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=60)
 def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow_short=True):
     try:
         base = sym.strip().upper().split("-")[0].split("/")[0]
@@ -114,7 +116,6 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
         macd = float(df["MACD"].iloc[-1])
         macd_sig = float(df["MACD_SIG"].iloc[-1])
 
-        # --- SCORING MULTI-FACTOR LONG ---
         long_score = 40
         long_reasons = []
 
@@ -143,7 +144,6 @@ def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0, allow
             long_score += 6
             long_reasons.append(f"Volum ridicat ({vol_ratio:.1f}x)")
 
-        # --- SCORING MULTI-FACTOR SHORT ---
         short_score = 40
         short_reasons = []
 
@@ -255,19 +255,24 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
             for x in raw_tc if x.strip()
         ]))
 
-    b_col1, b_col2 = st.columns((1.6, 1.4))
+    b_col1, b_col2 = st.columns((2.2, 0.8))
     broker = b_col1.radio(
         "Platformă / Mod Operare:",
         ["💎 Quantfury (USD • Long & Short • 0% Fee)", "🪙 Kraken Pro (EUR • Doar Long • 0.50% Fee)"],
         horizontal=True,
     )
+    if b_col2.button("🔄 Actualizează Prețuri Live", use_container_width=True, key="trd_refresh_btn"):
+        analyze_short_term.clear()
+        st.rerun()
+
     is_qf = "Quantfury" in broker
     quote_ccy = "USD" if is_qf else "EUR"
     ccy_sym = "$" if is_qf else "€"
     fee_pct = 0.0 if is_qf else 0.005
+    now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
 
     st.markdown(
-        f'<div class="hud"><div class="t-sm">⚡ PRO MULTI-INDICATOR TRADING ({quote_ccy} • {"LONG & SHORT" if is_qf else "DOAR LONG SPOT"})</div>'
+        f'<div class="hud"><div class="t-sm">⚡ PRO MULTI-INDICATOR TRADING ({quote_ccy} • AUTO-REFRESH: 1 MIN • ACTUALIZAT: {now_str})</div>'
         f'<div style="font-size:0.85rem;color:#94A3B8;margin-top:4px;">Filtre active: <b>Bollinger + RSI + StochRSI + EMA 9/21/200 + VWAP + ADX + Volum</b> • Comision: <b>{"0.00% (Quantfury)" if is_qf else "~0.50% (Kraken Pro)"}</b></div></div>',
         unsafe_allow_html=True,
     )
