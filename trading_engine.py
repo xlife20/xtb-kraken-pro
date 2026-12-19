@@ -8,8 +8,8 @@ import yfinance as yf
 from engine import gh_load_json, gh_save_json
 
 DEFAULT_CRYPTO_TRADING = [
-    "BTC-EUR", "ETH-EUR", "SOL-EUR", "XRP-EUR",
-    "ADA-EUR", "DOGE-EUR", "AVAX-EUR", "LINK-EUR", "DOT-EUR"
+    "BTC", "ETH", "SOL", "XRP", "HBAR",
+    "RENDER", "DOGE", "ADA", "AVAX", "LINK"
 ]
 
 def _calc_ema(series, span):
@@ -30,18 +30,17 @@ def _calc_atr(df, period=14):
     return tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
 
 @st.cache_data(ttl=300)
-def analyze_short_term(sym, mode="INTRADAY"):
+def analyze_short_term(sym, mode="INTRADAY", quote_ccy="USD", fee_pct=0.0):
     try:
-        s = sym.strip().upper()
-        if "-" not in s:
-            s = f"{s}-EUR"
+        base = sym.strip().upper().split("-")[0].split("/")[0]
+        s = f"{base}-{quote_ccy}"
 
         if mode == "SCALP":
-            period, interval, tp_mult, sl_mult = "14d", "15m", 2.2, 1.2
+            period, interval, tp_mult, sl_mult = "14d", "15m", 2.4, 1.2
         elif mode == "SWING":
-            period, interval, tp_mult, sl_mult = "60d", "1h", 3.5, 1.8
+            period, interval, tp_mult, sl_mult = "60d", "1h", 3.6, 1.8
         else:
-            period, interval, tp_mult, sl_mult = "30d", "1h", 2.8, 1.5
+            period, interval, tp_mult, sl_mult = "30d", "1h", 3.0, 1.5
 
         df = yf.Ticker(s).history(period=period, interval=interval)
         if df.empty or len(df) < 40:
@@ -112,8 +111,9 @@ def analyze_short_term(sym, mode="INTRADAY"):
         pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
         pot_risk_pct = ((entry_zone - stop_loss) / entry_zone) * 100
         rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
+        min_req_gain = 0.8 if fee_pct == 0 else 1.3
 
-        if score >= 70 and pot_gain_pct > 1.2:
+        if score >= 70 and pot_gain_pct >= min_req_gain:
             action = "🟢 INTRĂ ACUM (LONG)"
             status = "BUY"
         elif score <= 30 or rsi >= 70 or cur >= bb_up * 0.998:
@@ -129,12 +129,12 @@ def analyze_short_term(sym, mode="INTRADAY"):
         return {
             "sym": s,
             "df": df,
-            "cur": round(cur, 4 if cur < 5 else 2),
+            "cur": round(cur, dec),
             "rsi": round(rsi, 1),
-            "ema9": round(ema9, 4 if cur < 5 else 2),
-            "ema21": round(ema21, 4 if cur < 5 else 2),
-            "bb_low": round(bb_low, 4 if cur < 5 else 2),
-            "bb_up": round(bb_up, 4 if cur < 5 else 2),
+            "ema9": round(ema9, dec),
+            "ema21": round(ema21, dec),
+            "bb_low": round(bb_low, dec),
+            "bb_up": round(bb_up, dec),
             "score": score,
             "action": action,
             "status": status,
@@ -152,23 +152,32 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     if "trd_coins" not in st.session_state:
         raw_tc = gh_load_json("trading_coins.json", DEFAULT_CRYPTO_TRADING.copy())
         st.session_state.trd_coins = list(dict.fromkeys([
-            (x.strip().upper() if "-" in x else f"{x.strip().upper()}-EUR")
+            x.strip().upper().split("-")[0].split("/")[0]
             for x in raw_tc if x.strip()
         ]))
 
+    b_col1, b_col2 = st.columns((1.5, 1.5))
+    broker = b_col1.radio(
+        "Platformă / Monedă Cotație:",
+        ["💎 Quantfury (USD • 0% Comision)", "🪙 Kraken Pro (EUR • 0.50% Comision)"],
+        horizontal=True,
+    )
+    is_qf = "Quantfury" in broker
+    quote_ccy = "USD" if is_qf else "EUR"
+    ccy_sym = "$" if is_qf else "€"
+    fee_pct = 0.0 if is_qf else 0.005
+
     st.markdown(
-        '<div class="hud"><div class="t-sm">⚡ KRAKEN SHORT-TERM TRADING (INTRARE & IEȘIRE PE INDICATORI)</div>'
-        '<div style="font-size:0.85rem;color:#94A3B8;margin-top:4px;">Strategie: <b>Bollinger Bands (20,2) + RSI (14) + EMA 9/21 + ATR Risk Management</b> • Comision Kraken Pro estimat: ~0.50% dus-întors</div></div>',
+        f'<div class="hud"><div class="t-sm">⚡ SHORT-TERM TRADING ({quote_ccy} • INTRARE & IEȘIRE PE INDICATORI)</div>'
+        f'<div style="font-size:0.85rem;color:#94A3B8;margin-top:4px;">Strategie: <b>Bollinger Bands (20,2) + RSI (14) + EMA 9/21 + ATR Risk Management</b> • Comision aplicat: <b>{"0.00% (Quantfury)" if is_qf else "~0.50% dus-întors (Kraken Pro)"}</b></div></div>',
         unsafe_allow_html=True,
     )
 
     with st.expander("➕ Gestionează lista de monede pentru Trading (Se salvează automat pe GitHub)", expanded=False):
         t1, t2, t3 = st.columns((2, 1, 1))
-        new_c = t1.text_input("Adaugă monedă (ex: SUI-EUR, NEAR-EUR, PEPE-EUR):", "")
+        new_c = t1.text_input("Adaugă simbol monedă (ex: SUI, NEAR, PEPE, XRP):", "")
         if t2.button("➕ Adaugă monedă", use_container_width=True) and new_c.strip():
-            c_clean = new_c.strip().upper()
-            if "-" not in c_clean:
-                c_clean = f"{c_clean}-EUR"
+            c_clean = new_c.strip().upper().split("-")[0].split("/")[0]
             if c_clean not in st.session_state.trd_coins and len(st.session_state.trd_coins) < 25:
                 st.session_state.trd_coins.append(c_clean)
                 gh_save_json("trading_coins.json", st.session_state.trd_coins)
@@ -190,7 +199,7 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     if m3.button("🌊 Swing Scurt (4H)", use_container_width=True):
         st.session_state.trd_mode = "SWING"
 
-    trade_budget = m4.number_input("Sumă per Trade (€):", 10.0, 50000.0, 100.0, 10.0)
+    trade_budget = m4.number_input(f"Mărime Poziție ({ccy_sym}):", 10.0, 50000.0, 50.0 if is_qf else 100.0, 10.0)
 
     mode_labels = {
         "SCALP": "⚡ SCALPING RAPID (15 minute • Țintă: câteva ore)",
@@ -203,9 +212,9 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
 
     results = {}
     for c_sym in coins:
-        res = analyze_short_term(c_sym, st.session_state.trd_mode)
+        res = analyze_short_term(c_sym, st.session_state.trd_mode, quote_ccy, fee_pct)
         if res:
-            results[c_sym] = res
+            results[res["sym"]] = res
 
     if not results:
         st.error("Nu s-au putut încărca datele live de la Yahoo Finance.")
@@ -223,9 +232,9 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     sel_coin = c_sel.selectbox("Selectează moneda pentru planul de tranzacționare:", filtered_coins)
     r = results[sel_coin]
 
-    fee_eur = round(trade_budget * 0.005, 2)
-    net_profit_eur = round((trade_budget * (r["gain_pct"] / 100)) - fee_eur, 2)
-    max_loss_eur = round((trade_budget * (r["risk_pct"] / 100)) + fee_eur, 2)
+    fee_val = round(trade_budget * fee_pct, 2)
+    net_profit_val = round((trade_budget * (r["gain_pct"] / 100)) - fee_val, 2)
+    max_loss_val = round((trade_budget * (r["risk_pct"] / 100)) + fee_val, 2)
 
     border_col = "#00FF66" if r["status"] == "BUY" else ("#FF5722" if r["status"] == "SELL" else "#38BDF8")
     st.markdown(
@@ -240,26 +249,26 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     k1, k2, k3, k4 = st.columns(4)
     k1.markdown(
         f'<div class="hud"><div class="t-sm">PREȚ ACTUAL & RSI</div>'
-        f'<div class="v-lg">{r["cur"]} €</div>'
+        f'<div class="v-lg">{r["cur"]} {ccy_sym}</div>'
         f'<div class="t-sm">RSI(14): <b>{r["rsi"]}%</b> • R/R: <b>1:{r["rr"]}</b></div></div>',
         unsafe_allow_html=True,
     )
     k2.markdown(
         f'<div class="hud"><div class="t-sm">🟢 ZONĂ INTRARE (BUY LIMIT)</div>'
-        f'<div class="v-lg" style="color:#00FF66">{r["entry"]} €</div>'
-        f'<div class="t-sm">Banda Inf. BB: {r["bb_low"]} €</div></div>',
+        f'<div class="v-lg" style="color:#00FF66">{r["entry"]} {ccy_sym}</div>'
+        f'<div class="t-sm">Banda Inf. BB: {r["bb_low"]} {ccy_sym}</div></div>',
         unsafe_allow_html=True,
     )
     k3.markdown(
         f'<div class="hud"><div class="t-sm">🎯 IEȘIRE PROFIT (TAKE PROFIT)</div>'
-        f'<div class="v-lg" style="color:#00F3FF">{r["tp"]} €</div>'
-        f'<div class="t-sm">+{r["gain_pct"]}% (Net: +{net_profit_eur} €)</div></div>',
+        f'<div class="v-lg" style="color:#00F3FF">{r["tp"]} {ccy_sym}</div>'
+        f'<div class="t-sm">+{r["gain_pct"]}% (Net: +{net_profit_val} {ccy_sym})</div></div>',
         unsafe_allow_html=True,
     )
     k4.markdown(
         f'<div class="hud"><div class="t-sm">🛡️ PROTECȚIE (STOP LOSS)</div>'
-        f'<div class="v-lg" style="color:#FF5722">{r["sl"]} €</div>'
-        f'<div class="t-sm">-{r["risk_pct"]}% (Max risc: -{max_loss_eur} €)</div></div>',
+        f'<div class="v-lg" style="color:#FF5722">{r["sl"]} {ccy_sym}</div>'
+        f'<div class="t-sm">-{r["risk_pct"]}% (Max risc: -{max_loss_val} {ccy_sym})</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -277,9 +286,9 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["BB_UP"], name="BB Sup", line=dict(color="rgba(148,163,184,0.4)", dash="dot")), row=1, col=1)
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["BB_LOW"], name="BB Inf", line=dict(color="rgba(148,163,184,0.4)", dash="dot")), row=1, col=1)
 
-    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=1.6, annotation_text=f"TAKE PROFIT: {r['tp']} €", row=1, col=1)
-    fig.add_hline(y=r["entry"], line_color="#00FF66", line_dash="dash", line_width=1.4, annotation_text=f"INTRARE: {r['entry']} €", row=1, col=1)
-    fig.add_hline(y=r["sl"], line_color="#FF5722", line_width=1.6, annotation_text=f"STOP LOSS: {r['sl']} €", row=1, col=1)
+    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=1.6, annotation_text=f"TAKE PROFIT: {r['tp']} {ccy_sym}", row=1, col=1)
+    fig.add_hline(y=r["entry"], line_color="#00FF66", line_dash="dash", line_width=1.4, annotation_text=f"INTRARE: {r['entry']} {ccy_sym}", row=1, col=1)
+    fig.add_hline(y=r["sl"], line_color="#FF5722", line_width=1.6, annotation_text=f"STOP LOSS: {r['sl']} {ccy_sym}", row=1, col=1)
 
     fig.add_trace(go.Scatter(x=dfp.index, y=dfp["RSI"], name="RSI", line=dict(color="#A855F7", width=1.5)), row=2, col=1)
     fig.add_hline(y=70, line_dash="dash", line_color="#FF5722", row=2, col=1)
@@ -291,18 +300,18 @@ def render_trading_tab(df_kp, owned_avg, owned_qty, get_logo_url_fn, format_qty_
     )
     st.plotly_chart(fig, use_container_width=True)
 
-    st.markdown('<div class="t-sm">📡 RADAR SEMNALE RAPIDE KRAKEN</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="t-sm">📡 RADAR SEMNALE RAPIDE ({quote_ccy})</div>', unsafe_allow_html=True)
     tbl_rows = []
     for k_sym, d in results.items():
         tbl_rows.append({
             "Logo": get_logo_url_fn(k_sym),
             "Monedă": k_sym,
-            "Preț Acum": f"{d['cur']} €",
+            "Preț Acum": f"{d['cur']} {ccy_sym}",
             "Scor": f"{d['score']}/100",
             "RSI": f"{d['rsi']}%",
-            "Intrare (Buy)": f"{d['entry']} €",
-            "Ieșire (TP)": f"{d['tp']} € (+{d['gain_pct']}%)",
-            "Stop Loss": f"{d['sl']} € (-{d['risk_pct']}%)",
+            "Intrare (Buy)": f"{d['entry']} {ccy_sym}",
+            "Ieșire (TP)": f"{d['tp']} {ccy_sym} (+{d['gain_pct']}%)",
+            "Stop Loss": f"{d['sl']} {ccy_sym} (-{d['risk_pct']}%)",
             "Decizie": d["action"],
         })
     st.dataframe(
