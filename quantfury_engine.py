@@ -309,9 +309,21 @@ def render_quantfury_tab(get_logo_url_fn):
             else:
                 df_c_new, df_c_old = pd.DataFrame(), pd.DataFrame()
 
-            st.markdown(f"### 🚀 PERIOADĂ NOUĂ (Începând cu {cutoff_date.strftime('%d/%m/%Y')})")
+            n_new = len(df_t_new)
+            w_new = len(df_t_new[df_t_new["PnL_USD"] > 0]) if n_new > 0 else 0
+            l_new = len(df_t_new[df_t_new["PnL_USD"] < 0]) if n_new > 0 else 0
+
+            st.markdown(
+                f"### 🚀 PERIOADĂ NOUĂ (Începând cu {cutoff_date.strftime('%d/%m/%Y')}) — **{n_new} operațiuni** ({w_new} ✅ / {l_new} ❌)"
+            )
             _render_period_dashboard(df_t_new, df_c_new, "new_period")
 
+            n_old = len(df_t_old)
+            w_old = len(df_t_old[df_t_old["PnL_USD"] > 0]) if n_old > 0 else 0
+            l_old = len(df_t_old[df_t_old["PnL_USD"] < 0]) if n_old > 0 else 0
+
             st.markdown("---")
-            st.markdown(f"### 📜 ISTORIC ANTERIOR (Înainte de {cutoff_date.strftime('%d/%m/%Y')})")
+            st.markdown(
+                f"### 📜 ISTORIC ANTERIOR (Înainte de {cutoff_date.strftime('%d/%m/%Y')}) — **{n_old} operațiuni** ({w_old} ✅ / {l_old} ❌)"
+            )
             _render_period_dashboard(df_t_old, df_c_old, "old_period")
