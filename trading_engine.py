@@ -44,7 +44,7 @@ def _calc_vwap(df, window=24):
 def _hud_card(col, title, val, sub, val_color="#FFF"):
     col.markdown(f'<div class="hud"><div class="t-sm">{title}</div><div class="v-lg" style="color:{val_color}">{val}</div><div class="t-sm">{sub}</div></div>', unsafe_allow_html=True)
 
-@st.cache_data(ttl=25)
+@st.cache_data
 def _fetch_live_ohlcv(base_sym, interval="5m", limit=220):
     sym = base_sym.strip().upper().split("-")[0].split("/")[0]
     hdrs = {"User-Agent": "Mozilla/5.0"}
@@ -111,11 +111,11 @@ def _tf_trend_vote(df):
     vote += (1 if cur > ema50 and rsi > 50 else (-1 if cur < ema50 and rsi < 50 else 0))
     return 1 if vote > 0 else (-1 if vote < 0 else 0)
 
-@st.cache_data(ttl=45)
+@st.cache_data
 def _get_mtf_votes(base_sym):
     return {tf: _tf_trend_vote(_fetch_live_ohlcv(base_sym, tf, 80)[0]) for tf in ["5m", "15m", "1h", "4h", "1d"]}
 
-@st.cache_data(ttl=25)
+@st.cache_data
 def analyze_short_term(sym, mode="INTRADAY"):
     base = sym.strip().upper().split("-")[0].split("/")[0]
     s = f"{base}-USD"
