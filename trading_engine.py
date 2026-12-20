@@ -256,13 +256,8 @@ def render_quantfury_trading(get_logo_url_fn=None):
         if rem_c != "---":
             st.session_state.trd_coins.remove(rem_c); gh_save_json("trading_coins.json", st.session_state.trd_coins); st.rerun()
 
-    m1, m2, m3, m4 = st.columns((1.1, 1.1, 1.1, 1.2))
     if "trd_mode" not in st.session_state:
         st.session_state.trd_mode = "INTRADAY"
-    if m1.button("⚡ Scalping (5m)", use_container_width=True): st.session_state.trd_mode = "SCALP"
-    if m2.button("🔥 Intraday (1H)", use_container_width=True): st.session_state.trd_mode = "INTRADAY"
-    if m3.button("🌊 Swing (4H)", use_container_width=True): st.session_state.trd_mode = "SWING"
-    trade_budget = m4.number_input("Mărime Poziție ($):", 10.0, 50000.0, 50.0, 10.0)
 
     coins = st.session_state.trd_coins or DEFAULT_CRYPTO_TRADING
     results, src_counts, failed_syms = {}, {"Binance": 0, "KuCoin": 0, "Kraken": 0, "Eroare": 0}, []
@@ -285,11 +280,16 @@ def render_quantfury_trading(get_logo_url_fn=None):
     else:
         st.success(msg)
 
-    c_sel, c_filt = st.columns((2, 1))
-    only_sig = c_filt.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
+    only_sig = st.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
     f_coins = [k for k, v in results.items() if not only_sig or v["status"] in ("BUY_LONG", "BUY_SHORT", "WATCH_LONG", "WATCH_SHORT")] or list(results.keys())
-    r = results[c_sel.selectbox("Selectează activul:", f_coins)]
 
+    c_act, c_m1, c_m2, c_m3 = st.columns(4)
+    sel_coin = c_act.selectbox("Activ", f_coins, label_visibility="collapsed")
+    if c_m1.button("⚡ Scalping (5m)", use_container_width=True): st.session_state.trd_mode = "SCALP"; st.rerun()
+    if c_m2.button("🔥 Intraday (1H)", use_container_width=True): st.session_state.trd_mode = "INTRADAY"; st.rerun()
+    if c_m3.button("🌊 Swing (4H)", use_container_width=True): st.session_state.trd_mode = "SWING"; st.rerun()
+
+    r = results[sel_coin]
     is_short = r["direction"] == "SHORT"
     dir_col = "#FF5722" if is_short else "#00FF66"
 
@@ -304,8 +304,8 @@ def render_quantfury_trading(get_logo_url_fn=None):
     k1, k2, k3, k4 = st.columns(4)
     _hud_card(k1, "PREȚ CURENT", f"{r['cur']} $", f"RSI: {r['rsi']}% • R/R: 1:{r['rr']}")
     _hud_card(k2, f"{'🔴' if is_short else '🟢'} PREȚ INTRARE ({r['direction']})", f"{r['entry']} $", "Ordin Limit / Market", dir_col)
-    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}% (+{round(trade_budget*r['gain_pct']/100, 2)} $)", "#00F3FF")
-    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}% (-{round(trade_budget*r['risk_pct']/100, 2)} $)", "#F59E0B")
+    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}%", "#00F3FF")
+    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}%", "#F59E0B")
 
     dfp = r["df"].tail(100)
     fig = go.Figure(data=[go.Candlestick(x=dfp.index, open=dfp["Open"], high=dfp["High"], low=dfp["Low"], close=dfp["Close"], increasing_line_color="#00FF66", decreasing_line_color="#FF5722")])
