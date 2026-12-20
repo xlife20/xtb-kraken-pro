@@ -119,7 +119,7 @@ def _get_mtf_votes(base_sym):
 def analyze_short_term(sym, mode="INTRADAY"):
     base = sym.strip().upper().split("-")[0].split("/")[0]
     s = f"{base}-USD"
-    cfg = {"SCALP": ("5m", 4.2, 2.6, 0.55), "SWING": ("4h", 3.6, 2.0, 0.85)}.get(mode, ("1h", 3.4, 2.0, 0.85))
+    cfg = {"SCALP": ("5m", 3.6, 2.0, 0.45), "SWING": ("4h", 3.6, 2.0, 0.85)}.get(mode, ("1h", 3.4, 2.0, 0.75))
     interval, tp_mult, sl_mult, min_req_gain = cfg
 
     df, source_used = _fetch_live_ohlcv(base, interval=interval, limit=220)
@@ -199,33 +199,37 @@ def analyze_short_term(sym, mode="INTRADAY"):
 
     if direction == "LONG":
         entry_zone = round(cur if score >= 75 else min(cur, ema9), dec)
-        valid_res = [r_v for r_v in resistances if r_v >= entry_zone + atr * 1.5]
-        take_profit = round(valid_res[0] - atr * 0.25, dec) if valid_res and valid_res[0] < entry_zone + atr * tp_mult else round(entry_zone + atr * tp_mult, dec)
-        if take_profit < round(entry_zone + atr * tp_mult, dec): reasons.append(f"TP ajustat sub rezistență ({round(valid_res[0], dec)})")
+        valid_res = [r_v for r_v in resistances if r_v >= entry_zone + atr * 1.6]
+        take_profit = round(valid_res[0] - atr * 0.2, dec) if valid_res and valid_res[0] < entry_zone + atr * tp_mult else round(entry_zone + atr * tp_mult, dec)
+        if take_profit < round(entry_zone + atr * tp_mult, dec): reasons.append(f"TP sub rezistență ({round(valid_res[0], dec)})")
 
-        valid_sup = [s_v for s_v in supports if (entry_zone - atr * 3.2) <= s_v <= (entry_zone - atr * 1.2)]
-        stop_loss = round(valid_sup[0] - atr * 0.5, dec) if valid_sup else round(entry_zone - atr * sl_mult, dec)
+        tp_dist = max(take_profit - entry_zone, atr * 1.2)
+        max_sl_dist = min(atr * sl_mult, tp_dist / 1.45)
+        valid_sup = [s_v for s_v in supports if (entry_zone - max_sl_dist) <= s_v <= (entry_zone - atr * 0.9)]
+        stop_loss = round(valid_sup[0] - atr * 0.25, dec) if valid_sup else round(entry_zone - max_sl_dist, dec)
         if valid_sup: reasons.append(f"SL sub suport ({round(valid_sup[0], dec)})")
 
         pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
         pot_risk_pct = max(((entry_zone - stop_loss) / entry_zone) * 100, 0.1)
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
-        action = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟡 LIMIT LONG (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)")
+        action = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟡 LIMIT LONG (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (Fără confirmare)")
         status = "BUY_LONG" if "INTRĂ" in action else ("WATCH_LONG" if "LIMIT" in action else "WAIT")
     else:
         entry_zone = round(cur if score >= 75 else max(cur, ema9), dec)
-        valid_sup_tp = [s_v for s_v in supports if s_v <= entry_zone - atr * 1.5]
-        take_profit = round(valid_sup_tp[0] + atr * 0.25, dec) if valid_sup_tp and valid_sup_tp[0] > entry_zone - atr * tp_mult else round(entry_zone - atr * tp_mult, dec)
-        if take_profit > round(entry_zone - atr * tp_mult, dec): reasons.append(f"TP ajustat peste suport ({round(valid_sup_tp[0], dec)})")
+        valid_sup_tp = [s_v for s_v in supports if s_v <= entry_zone - atr * 1.6]
+        take_profit = round(valid_sup_tp[0] + atr * 0.2, dec) if valid_sup_tp and valid_sup_tp[0] > entry_zone - atr * tp_mult else round(entry_zone - atr * tp_mult, dec)
+        if take_profit > round(entry_zone - atr * tp_mult, dec): reasons.append(f"TP peste suport ({round(valid_sup_tp[0], dec)})")
 
-        valid_res_sl = [r_v for r_v in resistances if (entry_zone + atr * 1.2) <= r_v <= (entry_zone + atr * 3.2)]
-        stop_loss = round(valid_res_sl[0] + atr * 0.5, dec) if valid_res_sl else round(entry_zone + atr * sl_mult, dec)
+        tp_dist = max(entry_zone - take_profit, atr * 1.2)
+        max_sl_dist = min(atr * sl_mult, tp_dist / 1.45)
+        valid_res_sl = [r_v for r_v in resistances if (entry_zone + atr * 0.9) <= r_v <= (entry_zone + max_sl_dist)]
+        stop_loss = round(valid_res_sl[0] + atr * 0.25, dec) if valid_res_sl else round(entry_zone + max_sl_dist, dec)
         if valid_res_sl: reasons.append(f"SL peste rezistență ({round(valid_res_sl[0], dec)})")
 
         pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
         pot_risk_pct = max(((stop_loss - entry_zone) / entry_zone) * 100, 0.1)
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
-        action = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟠 LIMIT SHORT (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)")
+        action = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟠 LIMIT SHORT (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (Fără confirmare)")
         status = "BUY_SHORT" if "INTRĂ" in action else ("WATCH_SHORT" if "LIMIT" in action else "WAIT")
 
     return {
@@ -237,9 +241,10 @@ def analyze_short_term(sym, mode="INTRADAY"):
 @st.fragment(run_every=15)
 def _render_live_coin_panel(sel_coin, mode):
     base = sel_coin.split("-")[0]
-    _fetch_live_ohlcv.clear(base, "5m", 220)
-    _fetch_live_ohlcv.clear(base, "1h", 220)
-    _fetch_live_ohlcv.clear(base, "4h", 220)
+    for tf in ["5m", "15m", "1h", "4h", "1d"]:
+        _fetch_live_ohlcv.clear(base, tf, 80)
+        _fetch_live_ohlcv.clear(base, tf, 220)
+    _get_mtf_votes.clear(base)
     analyze_short_term.clear(base, mode)
 
     r = analyze_short_term(base, mode)
@@ -322,13 +327,17 @@ def render_quantfury_trading(get_logo_url_fn=None):
     only_sig = st.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
     f_coins = [k for k, v in results.items() if not only_sig or v["status"] in ("BUY_LONG", "BUY_SHORT", "WATCH_LONG", "WATCH_SHORT")] or list(results.keys())
 
+    mode = st.session_state.trd_mode
     c_act, c_m1, c_m2, c_m3 = st.columns(4)
     sel_coin = c_act.selectbox("Activ", f_coins, label_visibility="collapsed")
-    if c_m1.button("⚡ Scalping (5m)", use_container_width=True): st.session_state.trd_mode = "SCALP"; st.rerun()
-    if c_m2.button("🔥 Intraday (1H)", use_container_width=True): st.session_state.trd_mode = "INTRADAY"; st.rerun()
-    if c_m3.button("🌊 Swing (4H)", use_container_width=True): st.session_state.trd_mode = "SWING"; st.rerun()
+    if c_m1.button("⚡ Scalping (5m)", use_container_width=True, type="primary" if mode == "SCALP" else "secondary"):
+        st.session_state.trd_mode = "SCALP"; st.rerun()
+    if c_m2.button("🔥 Intraday (1H)", use_container_width=True, type="primary" if mode == "INTRADAY" else "secondary"):
+        st.session_state.trd_mode = "INTRADAY"; st.rerun()
+    if c_m3.button("🌊 Swing (4H)", use_container_width=True, type="primary" if mode == "SWING" else "secondary"):
+        st.session_state.trd_mode = "SWING"; st.rerun()
 
-    _render_live_coin_panel(sel_coin, st.session_state.trd_mode)
+    _render_live_coin_panel(sel_coin, mode)
 
     st.caption("📡 RADAR OPORTUNITĂȚI QUANTFURY (CACHE — SE ACTUALIZEAZĂ DOAR LA REFRESH SAU DIN BUTON)")
     sorted_res = sorted(results.values(), key=lambda x: x["score"], reverse=True)
