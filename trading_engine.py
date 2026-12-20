@@ -234,6 +234,45 @@ def analyze_short_term(sym, mode="INTRADAY"):
         "reasons": reasons, "entry": entry_zone, "tp": take_profit, "sl": stop_loss,
         "gain_pct": round(pot_gain_pct, 2), "risk_pct": round(pot_risk_pct, 2), "rr": rr_ratio,
     }
+@st.fragment(run_every=15)
+def _render_live_coin_panel(sel_coin, mode):
+    base = sel_coin.split("-")[0]
+    _fetch_live_ohlcv.clear(base, "5m", 220)
+    _fetch_live_ohlcv.clear(base, "1h", 220)
+    _fetch_live_ohlcv.clear(base, "4h", 220)
+    analyze_short_term.clear(base, mode)
+
+    r = analyze_short_term(base, mode)
+    if not r or not r.get("ok"):
+        st.error(f"Eroare la actualizarea live pentru {sel_coin}")
+        return
+
+    now_live = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
+    is_short = r["direction"] == "SHORT"
+    dir_col = "#FF5722" if is_short else "#00FF66"
+
+    st.markdown(
+        f'<div class="hud" style="border-left:5px solid {dir_col};">'
+        f'<div class="t-sm">{r["sym"]} • <b>{"🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"}</b> • Scor MTF: <b>{r["score"]}/100</b> • Live: <b>{now_live}</b> (auto 15s)</div>'
+        f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
+        f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">{" | ".join(r["reasons"])}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+    _hud_card(k1, "PREȚ CURENT", f"{r['cur']} $", f"RSI: {r['rsi']}% • R/R: 1:{r['rr']}")
+    _hud_card(k2, f"{'🔴' if is_short else '🟢'} PREȚ INTRARE ({r['direction']})", f"{r['entry']} $", "Ordin Limit / Market", dir_col)
+    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}%", "#00F3FF")
+    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}%", "#F59E0B")
+
+    dfp = r["df"].tail(100)
+    fig = go.Figure(data=[go.Candlestick(x=dfp.index, open=dfp["Open"], high=dfp["High"], low=dfp["Low"], close=dfp["Close"], increasing_line_color="#00FF66", decreasing_line_color="#FF5722")])
+    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=2.0, annotation_text=f"🎯 IEȘIRE PROFIT (TP): {r['tp']} $", annotation_position="top left")
+    fig.add_hline(y=r["entry"], line_color=dir_col, line_dash="dash", line_width=1.8, annotation_text=f"⚡ INTRARE {r['direction']}: {r['entry']} $", annotation_position="bottom left")
+    fig.add_hline(y=r["sl"], line_color="#F59E0B", line_width=2.0, annotation_text=f"🛡️ STOP LOSS (SL): {r['sl']} $", annotation_position="bottom left")
+    fig.update_layout(paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0", height=400, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), showlegend=False)
+    st.plotly_chart(fig, use_container_width=True)
+
 def render_quantfury_trading(get_logo_url_fn=None):
     if "trd_coins" not in st.session_state:
         raw_tc = gh_load_json("trading_coins.json", DEFAULT_CRYPTO_TRADING.copy())
@@ -241,7 +280,7 @@ def render_quantfury_trading(get_logo_url_fn=None):
 
     now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
     h1, h2 = st.columns((3, 1))
-    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Hibrid ATR + S/R)** | `{now_str}`")
+    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Hibrid ATR + S/R)** | Tabel actualizat: `{now_str}`")
     if h2.button("🔄 Actualizează Prețuri", use_container_width=True, key="qf_refresh_btn"):
         analyze_short_term.clear(); _get_mtf_votes.clear(); _fetch_live_ohlcv.clear(); st.rerun()
 
@@ -289,33 +328,9 @@ def render_quantfury_trading(get_logo_url_fn=None):
     if c_m2.button("🔥 Intraday (1H)", use_container_width=True): st.session_state.trd_mode = "INTRADAY"; st.rerun()
     if c_m3.button("🌊 Swing (4H)", use_container_width=True): st.session_state.trd_mode = "SWING"; st.rerun()
 
-    r = results[sel_coin]
-    is_short = r["direction"] == "SHORT"
-    dir_col = "#FF5722" if is_short else "#00FF66"
+    _render_live_coin_panel(sel_coin, st.session_state.trd_mode)
 
-    st.markdown(
-        f'<div class="hud" style="border-left:5px solid {dir_col};">'
-        f'<div class="t-sm">{r["sym"]} • <b>{"🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"}</b> • Scor MTF: <b>{r["score"]}/100</b></div>'
-        f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
-        f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">{" | ".join(r["reasons"])}</div></div>',
-        unsafe_allow_html=True,
-    )
-
-    k1, k2, k3, k4 = st.columns(4)
-    _hud_card(k1, "PREȚ CURENT", f"{r['cur']} $", f"RSI: {r['rsi']}% • R/R: 1:{r['rr']}")
-    _hud_card(k2, f"{'🔴' if is_short else '🟢'} PREȚ INTRARE ({r['direction']})", f"{r['entry']} $", "Ordin Limit / Market", dir_col)
-    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}%", "#00F3FF")
-    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}%", "#F59E0B")
-
-    dfp = r["df"].tail(100)
-    fig = go.Figure(data=[go.Candlestick(x=dfp.index, open=dfp["Open"], high=dfp["High"], low=dfp["Low"], close=dfp["Close"], increasing_line_color="#00FF66", decreasing_line_color="#FF5722")])
-    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=2.0, annotation_text=f"🎯 IEȘIRE PROFIT (TP): {r['tp']} $", annotation_position="top left")
-    fig.add_hline(y=r["entry"], line_color=dir_col, line_dash="dash", line_width=1.8, annotation_text=f"⚡ INTRARE {r['direction']}: {r['entry']} $", annotation_position="bottom left")
-    fig.add_hline(y=r["sl"], line_color="#F59E0B", line_width=2.0, annotation_text=f"🛡️ STOP LOSS (SL): {r['sl']} $", annotation_position="bottom left")
-    fig.update_layout(paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0", height=400, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), showlegend=False)
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.caption("📡 RADAR OPORTUNITĂȚI QUANTFURY (SORTAT DUPĂ CONFLUENȚĂ MTF)")
+    st.caption("📡 RADAR OPORTUNITĂȚI QUANTFURY (CACHE — SE ACTUALIZEAZĂ DOAR LA REFRESH SAU DIN BUTON)")
     sorted_res = sorted(results.values(), key=lambda x: x["score"], reverse=True)
     df_tbl = pd.DataFrame([{
         "Activ": d["sym"],
