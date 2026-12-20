@@ -296,40 +296,85 @@ def analyze_short_term(sym, mode="INTRADAY"):
     dec = 4 if cur < 5 else 2
     min_req_gain = 0.55 if mode == "SCALP" else 0.85
 
+    # Logica Hibrida: Detectare niveluri reale de Suport si Rezistenta
+    recent = df.tail(60)
+    swing_highs = [
+        float(recent["High"].iloc[i])
+        for i in range(2, len(recent) - 2)
+        if recent["High"].iloc[i] >= max(recent["High"].iloc[i-2:i+3])
+    ]
+    swing_lows = [
+        float(recent["Low"].iloc[i])
+        for i in range(2, len(recent) - 2)
+        if recent["Low"].iloc[i] <= min(recent["Low"].iloc[i-2:i+3])
+    ]
+    resistances = sorted([h for h in swing_highs if h > cur * 1.0015])
+    supports = sorted([l for l in swing_lows if l < cur * 0.9985], reverse=True)
+
     if direction == "LONG":
         entry_zone = round(cur if score >= 75 else min(cur, ema9), dec)
-        stop_loss = round(entry_zone - atr * sl_mult, dec)
-        take_profit = round(entry_zone + atr * tp_mult, dec)
-        pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
-        pot_risk_pct = ((entry_zone - stop_loss) / entry_zone) * 100
 
-        if score >= 76 and pot_gain_pct >= min_req_gain:
-            action = "🟢 INTRĂ LONG ACUM (Trend & MTF Confirmate)"
+        atr_tp = entry_zone + atr * tp_mult
+        valid_res = [res for res in resistances if res >= entry_zone + atr * 1.5]
+        if valid_res and valid_res[0] < atr_tp:
+            take_profit = round(valid_res[0] - atr * 0.25, dec)
+            reasons.append(f"TP ajustat sub rezistență ({round(valid_res[0], dec)})")
+        else:
+            take_profit = round(atr_tp, dec)
+
+        atr_sl = entry_zone - atr * sl_mult
+        valid_sup = [sup for sup in supports if (entry_zone - atr * 3.2) <= sup <= (entry_zone - atr * 1.2)]
+        if valid_sup:
+            stop_loss = round(valid_sup[0] - atr * 0.5, dec)
+            reasons.append(f"SL sub suport ({round(valid_sup[0], dec)})")
+        else:
+            stop_loss = round(atr_sl, dec)
+
+        pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
+        pot_risk_pct = max(((entry_zone - stop_loss) / entry_zone) * 100, 0.1)
+        rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
+
+        if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
+            action = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)"
             status = "BUY_LONG"
-        elif score >= 64:
+        elif score >= 64 and rr_ratio >= 1.2:
             action = "🟡 LIMIT LONG (Pune ordin la prețul de intrare)"
             status = "WATCH_LONG"
         else:
-            action = "⏳ STAI DEOPARTE (Fără confirmare)"
+            action = "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)"
             status = "WAIT"
     else:
         entry_zone = round(cur if score >= 75 else max(cur, ema9), dec)
-        stop_loss = round(entry_zone + atr * sl_mult, dec)
-        take_profit = round(entry_zone - atr * tp_mult, dec)
-        pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
-        pot_risk_pct = ((stop_loss - entry_zone) / entry_zone) * 100
 
-        if score >= 76 and pot_gain_pct >= min_req_gain:
-            action = "🔴 INTRĂ SHORT ACUM (Trend & MTF Confirmate)"
+        atr_tp = entry_zone - atr * tp_mult
+        valid_sup_tp = [sup for sup in supports if sup <= entry_zone - atr * 1.5]
+        if valid_sup_tp and valid_sup_tp[0] > atr_tp:
+            take_profit = round(valid_sup_tp[0] + atr * 0.25, dec)
+            reasons.append(f"TP ajustat peste suport ({round(valid_sup_tp[0], dec)})")
+        else:
+            take_profit = round(atr_tp, dec)
+
+        atr_sl = entry_zone + atr * sl_mult
+        valid_res_sl = [res for res in resistances if (entry_zone + atr * 1.2) <= res <= (entry_zone + atr * 3.2)]
+        if valid_res_sl:
+            stop_loss = round(valid_res_sl[0] + atr * 0.5, dec)
+            reasons.append(f"SL peste rezistență ({round(valid_res_sl[0], dec)})")
+        else:
+            stop_loss = round(atr_sl, dec)
+
+        pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
+        pot_risk_pct = max(((stop_loss - entry_zone) / entry_zone) * 100, 0.1)
+        rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
+
+        if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
+            action = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)"
             status = "BUY_SHORT"
-        elif score >= 64:
+        elif score >= 64 and rr_ratio >= 1.2:
             action = "🟠 LIMIT SHORT (Pune ordin la prețul de intrare)"
             status = "WATCH_SHORT"
         else:
-            action = "⏳ STAI DEOPARTE (Fără confirmare)"
+            action = "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)"
             status = "WAIT"
-
-    rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
 
     return {
         "ok": True,
@@ -364,7 +409,7 @@ def render_quantfury_trading(get_logo_url_fn):
 
     now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
     h1, h2 = st.columns((3, 1))
-    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Feed Live Real-Time)** | `{now_str}`")
+    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Hibrid ATR + S/R)** | `{now_str}`")
     if h2.button("🔄 Actualizează Prețuri", use_container_width=True, key="qf_refresh_btn"):
         analyze_short_term.clear()
         _get_mtf_votes.clear()
