@@ -2,10 +2,9 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import pytz
+import requests
 import streamlit as st
-import yfinance as yf
 
 from engine import gh_load_json, gh_save_json
 
@@ -59,6 +58,52 @@ def _hud_card(col, title, val, sub, val_color="#FFF"):
     html = f'<div class="hud"><div class="t-sm">{title}</div><div class="v-lg" style="color:{val_color}">{val}</div><div class="t-sm">{sub}</div></div>'
     col.markdown(html, unsafe_allow_html=True)
 
+@st.cache_data(ttl=25)
+def _fetch_live_ohlcv(base_sym, interval="5m", limit=220):
+    sym = base_sym.strip().upper().split("-")[0].split("/")[0]
+    pair = f"{sym}USDT"
+
+    # Sursa 1: Binance Data Vision (fara blocaje geo, 0s intarziere)
+    try:
+        url_bn = f"https://binance.vision{pair}&interval={interval}&limit={limit}"
+        r = requests.get(url_bn, timeout=4)
+        if r.status_code == 200:
+            raw = r.json()
+            if isinstance(raw, list) and len(raw) >= 40:
+                df = pd.DataFrame(raw, columns=[
+                    "Open_time", "Open", "High", "Low", "Close", "Volume",
+                    "Close_time", "Quote_vol", "Trades", "Taker_base", "Taker_quote", "Ignore"
+                ])
+                df["Date"] = pd.to_datetime(df["Open_time"], unit="ms", utc=True)
+                df.set_index("Date", inplace=True)
+                for col in ["Open", "High", "Low", "Close", "Volume"]:
+                    df[col] = df[col].astype(float)
+                return df[["Open", "High", "Low", "Close", "Volume"]], "Binance"
+    except Exception:
+        pass
+
+    # Sursa 2: Bybit Public Market API (Rezerva automata)
+    bybit_map = {"5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D"}
+    b_int = bybit_map.get(interval, "60")
+    try:
+        url_bb = f"https://bybit.com{pair}&interval={b_int}&limit={limit}"
+        r = requests.get(url_bb, timeout=4)
+        if r.status_code == 200:
+            res_list = r.json().get("result", {}).get("list", [])
+            if isinstance(res_list, list) and len(res_list) >= 40:
+                res_list = list(reversed(res_list))
+                df = pd.DataFrame(res_list, columns=[
+                    "Open_time", "Open", "High", "Low", "Close", "Volume", "Turnover"
+                ])
+                df["Date"] = pd.to_datetime(df["Open_time"].astype(np.int64), unit="ms", utc=True)
+                df.set_index("Date", inplace=True)
+                for col in ["Open", "High", "Low", "Close", "Volume"]:
+                    df[col] = df[col].astype(float)
+                return df[["Open", "High", "Low", "Close", "Volume"]], "Bybit"
+    except Exception:
+        pass
+
+    return pd.DataFrame(), "Eroare"
 def _tf_trend_vote(df):
     if df is None or len(df) < 25:
         return 0
@@ -79,237 +124,217 @@ def _tf_trend_vote(df):
         vote -= 1
     return 1 if vote > 0 else (-1 if vote < 0 else 0)
 
-@st.cache_data(ttl=60)
-def _get_mtf_votes(ticker_sym):
+@st.cache_data(ttl=45)
+def _get_mtf_votes(base_sym):
     votes = {"5m": 0, "15m": 0, "1h": 0, "4h": 0, "1d": 0}
-    try:
-        t = yf.Ticker(ticker_sym)
-        df_5m = t.history(period="5d", interval="5m")
-        if not df_5m.empty:
-            votes["5m"] = _tf_trend_vote(df_5m)
-            df_15m = df_5m.resample("15min").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
-            votes["15m"] = _tf_trend_vote(df_15m)
-
-        df_1h = t.history(period="60d", interval="1h")
-        if not df_1h.empty:
-            votes["1h"] = _tf_trend_vote(df_1h)
-            df_4h = df_1h.resample("4h").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
-            votes["4h"] = _tf_trend_vote(df_4h)
-
-        df_1d = t.history(period="1y", interval="1d")
-        if not df_1d.empty:
-            votes["1d"] = _tf_trend_vote(df_1d)
-    except Exception:
-        pass
+    for tf in ["5m", "15m", "1h", "4h", "1d"]:
+        df_tf, _ = _fetch_live_ohlcv(base_sym, interval=tf, limit=80)
+        if not df_tf.empty:
+            votes[tf] = _tf_trend_vote(df_tf)
     return votes
 
-@st.cache_data(ttl=30)
+@st.cache_data(ttl=25)
 def analyze_short_term(sym, mode="INTRADAY"):
-    try:
-        base = sym.strip().upper().split("-")[0].split("/")[0]
-        s = f"{base}-USD"
+    base = sym.strip().upper().split("-")[0].split("/")[0]
+    s = f"{base}-USD"
 
-        if mode == "SCALP":
-            period, interval, tp_mult, sl_mult = "5d", "5m", 4.5, 2.0
-        elif mode == "SWING":
-            period, interval, tp_mult, sl_mult = "60d", "1h", 3.6, 1.8
+    if mode == "SCALP":
+        interval, tp_mult, sl_mult = "5m", 4.2, 2.6
+    elif mode == "SWING":
+        interval, tp_mult, sl_mult = "4h", 3.6, 2.0
+    else:
+        interval, tp_mult, sl_mult = "1h", 3.4, 2.0
+
+    df, source_used = _fetch_live_ohlcv(base, interval=interval, limit=220)
+    if df.empty or len(df) < 50:
+        return {"sym": s, "source": "Eroare", "ok": False}
+
+    c = df["Close"]
+    o = df["Open"]
+    df["EMA9"] = _calc_ema(c, 9)
+    df["EMA21"] = _calc_ema(c, 21)
+    df["EMA200"] = _calc_ema(c, 200)
+    df["RSI"] = _calc_rsi(c, 14)
+    df["STOCH_RSI"] = _calc_stoch_rsi(df["RSI"], 14, 3)
+    df["ATR"] = _calc_atr(df, 14)
+    df["ADX"] = _calc_adx(df, 14)
+    df["VWAP"] = _calc_vwap(df, 24)
+
+    df["BB_MID"] = c.rolling(20).mean()
+    bb_std = c.rolling(20).std()
+    df["BB_UP"] = df["BB_MID"] + 2 * bb_std
+    df["BB_LOW"] = df["BB_MID"] - 2 * bb_std
+
+    ema12 = _calc_ema(c, 12)
+    ema26 = _calc_ema(c, 26)
+    df["MACD"] = ema12 - ema26
+    df["MACD_SIG"] = _calc_ema(df["MACD"], 9)
+
+    vol_ma = df["Volume"].rolling(20).mean().replace(0, np.nan)
+    vol_ratio = float((df["Volume"].iloc[-1] / vol_ma.iloc[-1])) if pd.notna(vol_ma.iloc[-1]) else 1.0
+
+    cur = float(c.iloc[-1])
+    cur_open = float(o.iloc[-1])
+    prev_close = float(c.iloc[-2])
+    ema9 = float(df["EMA9"].iloc[-1])
+    ema21 = float(df["EMA21"].iloc[-1])
+    ema200 = float(df["EMA200"].iloc[-1])
+    rsi = float(df["RSI"].iloc[-1])
+    stoch_rsi = float(df["STOCH_RSI"].iloc[-1])
+    atr = float(df["ATR"].iloc[-1])
+    adx = float(df["ADX"].iloc[-1])
+    vwap = float(df["VWAP"].iloc[-1])
+    bb_low = float(df["BB_LOW"].iloc[-1])
+    bb_up = float(df["BB_UP"].iloc[-1])
+    macd = float(df["MACD"].iloc[-1])
+    macd_sig = float(df["MACD_SIG"].iloc[-1])
+
+    mtf = _get_mtf_votes(base)
+    bull_tfs = sum(1 for v in mtf.values() if v > 0)
+    bear_tfs = sum(1 for v in mtf.values() if v < 0)
+    macro_bias = mtf["1h"] + mtf["4h"] + mtf["1d"]
+
+    # Scor LONG bazat pe confirmare trend + momentum (evita prinderea cutitului)
+    long_score = 30
+    long_reasons = []
+
+    if cur > ema9 and cur > prev_close and cur > cur_open:
+        long_score += 14
+        long_reasons.append("Confirmare lumânare verde > EMA9")
+    if ema9 > ema21 and macd > macd_sig:
+        long_score += 14
+        long_reasons.append("EMA9>21 & MACD+")
+    if 42 <= rsi <= 64:
+        long_score += 12
+        long_reasons.append(f"RSI optim momentum ({rsi:.1f}%)")
+    elif rsi < 32 and cur > cur_open:
+        long_score += 10
+        long_reasons.append(f"Revenire din supravândut ({rsi:.1f}%)")
+    if cur > vwap:
+        long_score += 8
+        long_reasons.append("Peste VWAP")
+    if adx >= 20:
+        long_score += 6
+    if vol_ratio >= 1.1 and cur > cur_open:
+        long_score += 6
+
+    if bull_tfs >= 4:
+        long_score += 16
+        long_reasons.insert(0, f"Confluență MTF ({bull_tfs}/5 TF Bullish)")
+    elif macro_bias > 0:
+        long_score += 8
+        long_reasons.insert(0, "Aliniat cu Trendul Mare (1H/4H/1D)")
+    elif macro_bias < 0:
+        long_score -= 20
+        long_reasons.insert(0, "⚠️ Contra-trend 1H/4H/1D")
+
+    # Scor SHORT bazat pe confirmare trend descendent
+    short_score = 30
+    short_reasons = []
+
+    if cur < ema9 and cur < prev_close and cur < cur_open:
+        short_score += 14
+        short_reasons.append("Confirmare lumânare roșie < EMA9")
+    if ema9 < ema21 and macd < macd_sig:
+        short_score += 14
+        short_reasons.append("EMA9<21 & MACD-")
+    if 36 <= rsi <= 58:
+        short_score += 12
+        short_reasons.append(f"RSI optim scădere ({rsi:.1f}%)")
+    elif rsi > 68 and cur < cur_open:
+        short_score += 10
+        short_reasons.append(f"Respingere din supracumpărat ({rsi:.1f}%)")
+    if cur < vwap:
+        short_score += 8
+        short_reasons.append("Sub VWAP")
+    if adx >= 20:
+        short_score += 6
+    if vol_ratio >= 1.1 and cur < cur_open:
+        short_score += 6
+
+    if bear_tfs >= 4:
+        short_score += 16
+        short_reasons.insert(0, f"Confluență MTF ({bear_tfs}/5 TF Bearish)")
+    elif macro_bias < 0:
+        short_score += 8
+        short_reasons.insert(0, "Aliniat cu Trendul Mare (1H/4H/1D)")
+    elif macro_bias > 0:
+        short_score -= 20
+        short_reasons.insert(0, "⚠️ Contra-trend 1H/4H/1D")
+
+    long_score = max(0, min(100, long_score))
+    short_score = max(0, min(100, short_score))
+
+    if short_score > long_score and short_score >= 55:
+        direction = "SHORT"
+        score = short_score
+        reasons = short_reasons if short_reasons else ["Presiune vânzare"]
+    else:
+        direction = "LONG"
+        score = long_score
+        reasons = long_reasons if long_reasons else ["Așteptare confirmare"]
+
+    dec = 4 if cur < 5 else 2
+    min_req_gain = 0.55 if mode == "SCALP" else 0.85
+
+    if direction == "LONG":
+        entry_zone = round(cur if score >= 75 else min(cur, ema9), dec)
+        stop_loss = round(entry_zone - atr * sl_mult, dec)
+        take_profit = round(entry_zone + atr * tp_mult, dec)
+        pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
+        pot_risk_pct = ((entry_zone - stop_loss) / entry_zone) * 100
+
+        if score >= 76 and pot_gain_pct >= min_req_gain:
+            action = "🟢 INTRĂ LONG ACUM (Trend & MTF Confirmate)"
+            status = "BUY_LONG"
+        elif score >= 64:
+            action = "🟡 LIMIT LONG (Pune ordin la prețul de intrare)"
+            status = "WATCH_LONG"
         else:
-            period, interval, tp_mult, sl_mult = "30d", "1h", 3.0, 1.5
+            action = "⏳ STAI DEOPARTE (Fără confirmare)"
+            status = "WAIT"
+    else:
+        entry_zone = round(cur if score >= 75 else max(cur, ema9), dec)
+        stop_loss = round(entry_zone + atr * sl_mult, dec)
+        take_profit = round(entry_zone - atr * tp_mult, dec)
+        pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
+        pot_risk_pct = ((stop_loss - entry_zone) / entry_zone) * 100
 
-        df = yf.Ticker(s).history(period=period, interval=interval)
-        if df.empty or len(df) < 50:
-            return None
-
-        if mode == "SWING":
-            df = df.resample("4h").agg({
-                "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
-            }).dropna()
-            if len(df) < 40:
-                return None
-
-        c = df["Close"]
-        df["EMA9"] = _calc_ema(c, 9)
-        df["EMA21"] = _calc_ema(c, 21)
-        df["EMA200"] = _calc_ema(c, 200)
-        df["RSI"] = _calc_rsi(c, 14)
-        df["STOCH_RSI"] = _calc_stoch_rsi(df["RSI"], 14, 3)
-        df["ATR"] = _calc_atr(df, 14)
-        df["ADX"] = _calc_adx(df, 14)
-        df["VWAP"] = _calc_vwap(df, 24)
-
-        df["BB_MID"] = c.rolling(20).mean()
-        bb_std = c.rolling(20).std()
-        df["BB_UP"] = df["BB_MID"] + 2 * bb_std
-        df["BB_LOW"] = df["BB_MID"] - 2 * bb_std
-
-        ema12 = _calc_ema(c, 12)
-        ema26 = _calc_ema(c, 26)
-        df["MACD"] = ema12 - ema26
-        df["MACD_SIG"] = _calc_ema(df["MACD"], 9)
-
-        vol_ma = df["Volume"].rolling(20).mean().replace(0, np.nan)
-        vol_ratio = float((df["Volume"].iloc[-1] / vol_ma.iloc[-1])) if pd.notna(vol_ma.iloc[-1]) else 1.0
-
-        cur = float(c.iloc[-1])
-        ema9 = float(df["EMA9"].iloc[-1])
-        ema21 = float(df["EMA21"].iloc[-1])
-        ema200 = float(df["EMA200"].iloc[-1])
-        rsi = float(df["RSI"].iloc[-1])
-        stoch_rsi = float(df["STOCH_RSI"].iloc[-1])
-        atr = float(df["ATR"].iloc[-1])
-        adx = float(df["ADX"].iloc[-1])
-        vwap = float(df["VWAP"].iloc[-1])
-        bb_low = float(df["BB_LOW"].iloc[-1])
-        bb_up = float(df["BB_UP"].iloc[-1])
-        macd = float(df["MACD"].iloc[-1])
-        macd_sig = float(df["MACD_SIG"].iloc[-1])
-
-        mtf = _get_mtf_votes(s)
-        bull_tfs = sum(1 for v in mtf.values() if v > 0)
-        bear_tfs = sum(1 for v in mtf.values() if v < 0)
-        macro_bias = mtf["4h"] + mtf["1d"]
-
-        long_score = 35
-        long_reasons = []
-
-        if cur <= bb_low * 1.006:
-            long_score += 16
-            long_reasons.append("Suport BB Inf.")
-        if rsi < 35:
-            long_score += 15
-            long_reasons.append(f"RSI scăzut ({rsi:.1f}%)")
-        if stoch_rsi < 20:
-            long_score += 8
-            long_reasons.append("StochRSI supravândut")
-        if ema9 > ema21 and macd > macd_sig:
-            long_score += 12
-            long_reasons.append("EMA9>21 & MACD+")
-        if cur > vwap:
-            long_score += 7
-            long_reasons.append("Peste VWAP")
-        if cur > ema200:
-            long_score += 6
-        if vol_ratio >= 1.15 and cur > float(df["Open"].iloc[-1]):
-            long_score += 6
-
-        if bull_tfs >= 4:
-            long_score += 16
-            long_reasons.insert(0, f"Confluență MTF ({bull_tfs}/5 TF Bullish)")
-        elif macro_bias > 0:
-            long_score += 8
-            long_reasons.insert(0, "Aliniat cu Trendul Mare (4H/1D)")
-        elif macro_bias < 0 and rsi >= 28:
-            long_score -= 18
-            long_reasons.insert(0, "⚠️ Contra-trend 4H/1D")
-
-        short_score = 35
-        short_reasons = []
-
-        if cur >= bb_up * 0.994:
-            short_score += 16
-            short_reasons.append("Rezistență BB Sup.")
-        if rsi > 65:
-            short_score += 15
-            short_reasons.append(f"RSI ridicat ({rsi:.1f}%)")
-        if stoch_rsi > 80:
-            short_score += 8
-            short_reasons.append("StochRSI supracumpărat")
-        if ema9 < ema21 and macd < macd_sig:
-            short_score += 12
-            short_reasons.append("EMA9<21 & MACD-")
-        if cur < vwap:
-            short_score += 7
-            short_reasons.append("Sub VWAP")
-        if cur < ema200:
-            short_score += 6
-        if vol_ratio >= 1.15 and cur < float(df["Open"].iloc[-1]):
-            short_score += 6
-
-        if bear_tfs >= 4:
-            short_score += 16
-            short_reasons.insert(0, f"Confluență MTF ({bear_tfs}/5 TF Bearish)")
-        elif macro_bias < 0:
-            short_score += 8
-            short_reasons.insert(0, "Aliniat cu Trendul Mare (4H/1D)")
-        elif macro_bias > 0 and rsi <= 72:
-            short_score -= 18
-            short_reasons.insert(0, "⚠️ Contra-trend 4H/1D")
-
-        long_score = max(0, min(100, long_score))
-        short_score = max(0, min(100, short_score))
-
-        if short_score > long_score and short_score >= 55:
-            direction = "SHORT"
-            score = short_score
-            reasons = short_reasons if short_reasons else ["Zonă rezistență"]
+        if score >= 76 and pot_gain_pct >= min_req_gain:
+            action = "🔴 INTRĂ SHORT ACUM (Trend & MTF Confirmate)"
+            status = "BUY_SHORT"
+        elif score >= 64:
+            action = "🟠 LIMIT SHORT (Pune ordin la prețul de intrare)"
+            status = "WATCH_SHORT"
         else:
-            direction = "LONG"
-            score = long_score
-            reasons = long_reasons if long_reasons else ["Așteptare suport"]
+            action = "⏳ STAI DEOPARTE (Fără confirmare)"
+            status = "WAIT"
 
-        dec = 4 if cur < 5 else 2
-        min_req_gain = 0.6 if mode == "SCALP" else 0.8
+    rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
 
-        if direction == "LONG":
-            entry_zone = round(min(cur, (cur + bb_low) / 2) if score >= 68 else bb_low, dec)
-            stop_loss = round(entry_zone - atr * sl_mult, dec)
-            take_profit = round(max(entry_zone + atr * tp_mult, bb_up), dec)
-            pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
-            pot_risk_pct = ((entry_zone - stop_loss) / entry_zone) * 100
-
-            if score >= 75 and pot_gain_pct >= min_req_gain:
-                action = "🟢 INTRĂ LONG ACUM (Confluență MTF)"
-                status = "BUY_LONG"
-            elif score >= 62:
-                action = "🟡 LIMIT LONG (Pune ordin la prețul de intrare)"
-                status = "WATCH_LONG"
-            else:
-                action = "⏳ STAI DEOPARTE (Fără confluență)"
-                status = "WAIT"
-        else:
-            entry_zone = round(max(cur, (cur + bb_up) / 2) if score >= 68 else bb_up, dec)
-            stop_loss = round(entry_zone + atr * sl_mult, dec)
-            take_profit = round(min(entry_zone - atr * tp_mult, bb_low), dec)
-            pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
-            pot_risk_pct = ((stop_loss - entry_zone) / entry_zone) * 100
-
-            if score >= 75 and pot_gain_pct >= min_req_gain:
-                action = "🔴 INTRĂ SHORT ACUM (Confluență MTF)"
-                status = "BUY_SHORT"
-            elif score >= 62:
-                action = "🟠 LIMIT SHORT (Pune ordin la prețul de intrare)"
-                status = "WATCH_SHORT"
-            else:
-                action = "⏳ STAI DEOPARTE (Fără confluență)"
-                status = "WAIT"
-
-        rr_ratio = round(pot_gain_pct / max(pot_risk_pct, 0.1), 2)
-
-        return {
-            "sym": s,
-            "df": df,
-            "direction": direction,
-            "cur": round(cur, dec),
-            "rsi": round(rsi, 1),
-            "stoch_rsi": round(stoch_rsi, 0),
-            "adx": round(adx, 1),
-            "vwap": round(vwap, dec),
-            "vol_ratio": round(vol_ratio, 2),
-            "score": score,
-            "action": action,
-            "status": status,
-            "reasons": reasons,
-            "entry": entry_zone,
-            "tp": take_profit,
-            "sl": stop_loss,
-            "gain_pct": round(pot_gain_pct, 2),
-            "risk_pct": round(pot_risk_pct, 2),
-            "rr": rr_ratio,
-        }
-    except Exception:
-        return None
-
-
+    return {
+        "ok": True,
+        "source": source_used,
+        "sym": s,
+        "df": df,
+        "direction": direction,
+        "cur": round(cur, dec),
+        "rsi": round(rsi, 1),
+        "stoch_rsi": round(stoch_rsi, 0),
+        "adx": round(adx, 1),
+        "vwap": round(vwap, dec),
+        "vol_ratio": round(vol_ratio, 2),
+        "score": score,
+        "action": action,
+        "status": status,
+        "reasons": reasons,
+        "entry": entry_zone,
+        "tp": take_profit,
+        "sl": stop_loss,
+        "gain_pct": round(pot_gain_pct, 2),
+        "risk_pct": round(pot_risk_pct, 2),
+        "rr": rr_ratio,
+    }
 def render_quantfury_trading(get_logo_url_fn):
     if "trd_coins" not in st.session_state:
         raw_tc = gh_load_json("trading_coins.json", DEFAULT_CRYPTO_TRADING.copy())
@@ -320,10 +345,11 @@ def render_quantfury_trading(get_logo_url_fn):
 
     now_str = datetime.now(pytz.timezone("Europe/Madrid")).strftime("%H:%M:%S")
     h1, h2 = st.columns((3, 1))
-    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Filtru MTF Activ)** | `{now_str}`")
+    h1.caption(f"💎 **Quantfury Trading (USD • Long & Short • 0% Fee • Feed Live Real-Time)** | `{now_str}`")
     if h2.button("🔄 Actualizează Prețuri", use_container_width=True, key="qf_refresh_btn"):
         analyze_short_term.clear()
         _get_mtf_votes.clear()
+        _fetch_live_ohlcv.clear()
         st.rerun()
 
     with st.expander("➕ Gestionează lista de active Quantfury", expanded=False):
@@ -357,14 +383,39 @@ def render_quantfury_trading(get_logo_url_fn):
     coins = st.session_state.trd_coins if st.session_state.trd_coins else DEFAULT_CRYPTO_TRADING
 
     results = {}
+    src_counts = {"Binance": 0, "Bybit": 0, "Eroare": 0}
+    failed_syms = []
+
     for c_sym in coins:
         res = analyze_short_term(c_sym, st.session_state.trd_mode)
-        if res:
+        if res and res.get("ok"):
             results[res["sym"]] = res
+            src = res.get("source", "Binance")
+            src_counts[src] = src_counts.get(src, 0) + 1
+        else:
+            src_counts["Eroare"] += 1
+            failed_syms.append(c_sym)
 
-    if not results:
-        st.error("Nu s-au putut încărca datele live de la Yahoo Finance.")
+    # Raport status & procente surse de date
+    tot_req = len(coins)
+    pct_bn = (src_counts["Binance"] / tot_req * 100) if tot_req > 0 else 0.0
+    pct_bb = (src_counts["Bybit"] / tot_req * 100) if tot_req > 0 else 0.0
+    pct_err = (src_counts["Eroare"] / tot_req * 100) if tot_req > 0 else 0.0
+
+    status_msg = (
+        f"📡 **Status Feed Date ({tot_req} active):** "
+        f"🟢 Binance (Sursa 1): **{pct_bn:.0f}%** ({src_counts['Binance']}) | "
+        f"🟡 Bybit (Rezervă): **{pct_bb:.0f}%** ({src_counts['Bybit']}) | "
+        f"🔴 Eșuate: **{pct_err:.0f}%** ({src_counts['Eroare']})"
+    )
+
+    if src_counts["Eroare"] == tot_req:
+        st.error(f"🚨 EROARE CRITICĂ: Nu s-au putut prelua datele de la nicio sursă (0% succes)! Verifică conexiunea sau simbolurile: {', '.join(failed_syms)}")
         return
+    elif src_counts["Eroare"] > 0:
+        st.warning(f"{status_msg} — ⚠️ Simboluri fără date: **{', '.join(failed_syms)}**")
+    else:
+        st.info(status_msg)
 
     c_sel, c_filt = st.columns((2, 1))
     only_signals = c_filt.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
@@ -387,7 +438,7 @@ def render_quantfury_trading(get_logo_url_fn):
 
     st.markdown(
         f'<div class="hud" style="border-left:5px solid {border_col};">'
-        f'<div class="t-sm">{r["sym"]} • <b>{dir_badge}</b> • Scor Confluență MTF: <b>{r["score"]}/100</b></div>'
+        f'<div class="t-sm">{r["sym"]} • <b>{dir_badge}</b> • Scor Confluență MTF: <b>{r["score"]}/100</b> • Sursă: <b>{r["source"]}</b></div>'
         f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
         f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">{" | ".join(r["reasons"])}</div>'
         f'</div>',
@@ -423,9 +474,11 @@ def render_quantfury_trading(get_logo_url_fn):
     sorted_res = sorted(results.values(), key=lambda item: item["score"], reverse=True)
     tbl_rows = []
     for d in sorted_res:
+        src_badge = "🟢 Binance" if d["source"] == "Binance" else "🟡 Bybit"
         tbl_rows.append({
             "Logo": get_logo_url_fn(d["sym"]),
             "Activ": d["sym"],
+            "Sursă": src_badge,
             "Direcție": "🔴 SHORT" if d["direction"] == "SHORT" else "🟢 LONG",
             "Scor MTF": f"{d['score']}/100",
             "Preț Acum": f"{d['cur']} $",
