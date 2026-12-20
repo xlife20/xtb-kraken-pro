@@ -200,53 +200,33 @@ def analyze_short_term(sym, mode="INTRADAY"):
     if direction == "LONG":
         entry_zone = round(cur if score >= 75 else min(cur, ema9), dec)
         valid_res = [r_v for r_v in resistances if r_v >= entry_zone + atr * 1.5]
-        if valid_res and valid_res[0] < entry_zone + atr * tp_mult:
-            take_profit = round(valid_res[0] - atr * 0.25, dec)
-            reasons.append(f"TP ajustat sub rezistență ({round(valid_res[0], dec)})")
-        else:
-            take_profit = round(entry_zone + atr * tp_mult, dec)
+        take_profit = round(valid_res[0] - atr * 0.25, dec) if valid_res and valid_res[0] < entry_zone + atr * tp_mult else round(entry_zone + atr * tp_mult, dec)
+        if take_profit < round(entry_zone + atr * tp_mult, dec): reasons.append(f"TP ajustat sub rezistență ({round(valid_res[0], dec)})")
 
         valid_sup = [s_v for s_v in supports if (entry_zone - atr * 3.2) <= s_v <= (entry_zone - atr * 1.2)]
-        if valid_sup:
-            stop_loss = round(valid_sup[0] - atr * 0.5, dec)
-            reasons.append(f"SL sub suport ({round(valid_sup[0], dec)})")
-        else:
-            stop_loss = round(entry_zone - atr * sl_mult, dec)
+        stop_loss = round(valid_sup[0] - atr * 0.5, dec) if valid_sup else round(entry_zone - atr * sl_mult, dec)
+        if valid_sup: reasons.append(f"SL sub suport ({round(valid_sup[0], dec)})")
 
         pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
         pot_risk_pct = max(((entry_zone - stop_loss) / entry_zone) * 100, 0.1)
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
-        if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
-            action, status = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)", "BUY_LONG"
-        elif score >= 64 and rr_ratio >= 1.2:
-            action, status = "🟡 LIMIT LONG (Pune ordin la prețul de intrare)", "WATCH_LONG"
-        else:
-            action, status = "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)", "WAIT"
+        action = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟡 LIMIT LONG (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)")
+        status = "BUY_LONG" if "INTRĂ" in action else ("WATCH_LONG" if "LIMIT" in action else "WAIT")
     else:
         entry_zone = round(cur if score >= 75 else max(cur, ema9), dec)
         valid_sup_tp = [s_v for s_v in supports if s_v <= entry_zone - atr * 1.5]
-        if valid_sup_tp and valid_sup_tp[0] > entry_zone - atr * tp_mult:
-            take_profit = round(valid_sup_tp[0] + atr * 0.25, dec)
-            reasons.append(f"TP ajustat peste suport ({round(valid_sup_tp[0], dec)})")
-        else:
-            take_profit = round(entry_zone - atr * tp_mult, dec)
+        take_profit = round(valid_sup_tp[0] + atr * 0.25, dec) if valid_sup_tp and valid_sup_tp[0] > entry_zone - atr * tp_mult else round(entry_zone - atr * tp_mult, dec)
+        if take_profit > round(entry_zone - atr * tp_mult, dec): reasons.append(f"TP ajustat peste suport ({round(valid_sup_tp[0], dec)})")
 
         valid_res_sl = [r_v for r_v in resistances if (entry_zone + atr * 1.2) <= r_v <= (entry_zone + atr * 3.2)]
-        if valid_res_sl:
-            stop_loss = round(valid_res_sl[0] + atr * 0.5, dec)
-            reasons.append(f"SL peste rezistență ({round(valid_res_sl[0], dec)})")
-        else:
-            stop_loss = round(entry_zone + atr * sl_mult, dec)
+        stop_loss = round(valid_res_sl[0] + atr * 0.5, dec) if valid_res_sl else round(entry_zone + atr * sl_mult, dec)
+        if valid_res_sl: reasons.append(f"SL peste rezistență ({round(valid_res_sl[0], dec)})")
 
         pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
         pot_risk_pct = max(((stop_loss - entry_zone) / entry_zone) * 100, 0.1)
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
-        if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
-            action, status = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)", "BUY_SHORT"
-        elif score >= 64 and rr_ratio >= 1.2:
-            action, status = "🟠 LIMIT SHORT (Pune ordin la prețul de intrare)", "WATCH_SHORT"
-        else:
-            action, status = "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)", "WAIT"
+        action = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)" if (score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35) else ("🟠 LIMIT SHORT (Pune ordin la prețul de intrare)" if (score >= 64 and rr_ratio >= 1.2) else "⏳ STAI DEOPARTE (R/R mic sau fără confirmare)")
+        status = "BUY_SHORT" if "INTRĂ" in action else ("WATCH_SHORT" if "LIMIT" in action else "WAIT")
 
     return {
         "ok": True, "source": source_used, "sym": s, "df": df, "direction": direction,
@@ -310,14 +290,12 @@ def render_quantfury_trading(get_logo_url_fn=None):
     f_coins = [k for k, v in results.items() if not only_sig or v["status"] in ("BUY_LONG", "BUY_SHORT", "WATCH_LONG", "WATCH_SHORT")] or list(results.keys())
     r = results[c_sel.selectbox("Selectează activul:", f_coins)]
 
-    net_profit_val = round(trade_budget * (r["gain_pct"] / 100), 2)
-    max_loss_val = round(trade_budget * (r["risk_pct"] / 100), 2)
     is_short = r["direction"] == "SHORT"
     dir_col = "#FF5722" if is_short else "#00FF66"
 
     st.markdown(
         f'<div class="hud" style="border-left:5px solid {dir_col};">'
-        f'<div class="t-sm">{r["sym"]} • <b>{"🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"}</b> • Scor MTF: <b>{r["score"]}/100</b> • Sursă: <b>{r["source"]}</b></div>'
+        f'<div class="t-sm">{r["sym"]} • <b>{"🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"}</b> • Scor MTF: <b>{r["score"]}/100</b></div>'
         f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
         f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">{" | ".join(r["reasons"])}</div></div>',
         unsafe_allow_html=True,
@@ -326,8 +304,8 @@ def render_quantfury_trading(get_logo_url_fn=None):
     k1, k2, k3, k4 = st.columns(4)
     _hud_card(k1, "PREȚ CURENT", f"{r['cur']} $", f"RSI: {r['rsi']}% • R/R: 1:{r['rr']}")
     _hud_card(k2, f"{'🔴' if is_short else '🟢'} PREȚ INTRARE ({r['direction']})", f"{r['entry']} $", "Ordin Limit / Market", dir_col)
-    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}% (+{net_profit_val} $)", "#00F3FF")
-    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}% (-{max_loss_val} $)", "#F59E0B")
+    _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}% (+{round(trade_budget*r['gain_pct']/100, 2)} $)", "#00F3FF")
+    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}% (-{round(trade_budget*r['risk_pct']/100, 2)} $)", "#F59E0B")
 
     dfp = r["df"].tail(100)
     fig = go.Figure(data=[go.Candlestick(x=dfp.index, open=dfp["Open"], high=dfp["High"], low=dfp["Low"], close=dfp["Close"], increasing_line_color="#00FF66", decreasing_line_color="#FF5722")])
@@ -339,19 +317,16 @@ def render_quantfury_trading(get_logo_url_fn=None):
 
     st.caption("📡 RADAR OPORTUNITĂȚI QUANTFURY (SORTAT DUPĂ CONFLUENȚĂ MTF)")
     sorted_res = sorted(results.values(), key=lambda x: x["score"], reverse=True)
-    tbl_rows = [{
+    df_tbl = pd.DataFrame([{
         "Activ": d["sym"],
-        "Sursă": {"Binance": "🟢 Binance", "KuCoin": "🟡 KuCoin", "Kraken": "🔵 Kraken"}.get(d["source"], d["source"]),
-        "Direcție": "🔴 SHORT" if d["direction"] == "SHORT" else "🟢 LONG",
         "Scor MTF": f"{d['score']}/100",
         "Preț Acum": f"{d['cur']} $",
         "Intrare": f"{d['entry']} $",
         "Ieșire (TP)": f"{d['tp']} $ (+{d['gain_pct']}%)",
         "Stop Loss": f"{d['sl']}",
         "Decizie": d["action"],
-    } for d in sorted_res]
+    } for d in sorted_res])
 
-    df_tbl = pd.DataFrame(tbl_rows)
     st.dataframe(
         df_tbl.style.set_properties(subset=["Stop Loss"], **{"color": "#00FF66", "font-weight": "700"}),
         use_container_width=True,
