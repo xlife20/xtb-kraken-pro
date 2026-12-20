@@ -296,7 +296,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
     dec = 4 if cur < 5 else 2
     min_req_gain = 0.55 if mode == "SCALP" else 0.85
 
-    # Logica Hibrida: Detectare niveluri reale de Suport si Rezistenta
     recent = df.tail(60)
     swing_highs = [
         float(recent["High"].iloc[i])
@@ -330,9 +329,24 @@ def analyze_short_term(sym, mode="INTRADAY"):
         else:
             stop_loss = round(atr_sl, dec)
 
+        # Stop Loss = maxim acceptat | Stop 50% = jumatate intre Intrare si TP | Stop Profit = 75% spre TP
+        stop_50 = round(entry_zone + (take_profit - entry_zone) * 0.50, dec)
+        stop_profit = round(entry_zone + (take_profit - entry_zone) * 0.75, dec)
+
         pot_gain_pct = ((take_profit - entry_zone) / entry_zone) * 100
         pot_risk_pct = max(((entry_zone - stop_loss) / entry_zone) * 100, 0.1)
+        stop_50_pct = ((stop_50 - entry_zone) / entry_zone) * 100
+        stop_prof_pct = ((stop_profit - entry_zone) / entry_zone) * 100
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
+
+        if cur >= take_profit * 0.998 or cur >= stop_profit:
+            sl_alert = f"🔒 MUTĂ SL LA STOP PROFIT ({stop_profit} $)"
+        elif cur >= stop_50:
+            sl_alert = f"⚖️ MUTĂ SL LA STOP 50% ({stop_50} $)"
+        elif cur >= entry_zone + (take_profit - entry_zone) * 0.30:
+            sl_alert = f"🟡 MUTĂ SL LA BREAK-EVEN ({entry_zone} $)"
+        else:
+            sl_alert = "🛡️ Ține SL inițial"
 
         if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
             action = "🟢 INTRĂ LONG ACUM (Hibrid ATR + S/R Confirmat)"
@@ -362,9 +376,24 @@ def analyze_short_term(sym, mode="INTRADAY"):
         else:
             stop_loss = round(atr_sl, dec)
 
+        # Stop Loss = maxim acceptat | Stop 50% = jumatate intre Intrare si TP | Stop Profit = 75% spre TP
+        stop_50 = round(entry_zone - (entry_zone - take_profit) * 0.50, dec)
+        stop_profit = round(entry_zone - (entry_zone - take_profit) * 0.75, dec)
+
         pot_gain_pct = ((entry_zone - take_profit) / entry_zone) * 100
         pot_risk_pct = max(((stop_loss - entry_zone) / entry_zone) * 100, 0.1)
+        stop_50_pct = ((entry_zone - stop_50) / entry_zone) * 100
+        stop_prof_pct = ((entry_zone - stop_profit) / entry_zone) * 100
         rr_ratio = round(pot_gain_pct / pot_risk_pct, 2)
+
+        if cur <= take_profit * 1.002 or cur <= stop_profit:
+            sl_alert = f"🔒 MUTĂ SL LA STOP PROFIT ({stop_profit} $)"
+        elif cur <= stop_50:
+            sl_alert = f"⚖️ MUTĂ SL LA STOP 50% ({stop_50} $)"
+        elif cur <= entry_zone - (entry_zone - take_profit) * 0.30:
+            sl_alert = f"🟡 MUTĂ SL LA BREAK-EVEN ({entry_zone} $)"
+        else:
+            sl_alert = "🛡️ Ține SL inițial"
 
         if score >= 76 and pot_gain_pct >= min_req_gain and rr_ratio >= 1.35:
             action = "🔴 INTRĂ SHORT ACUM (Hibrid ATR + S/R Confirmat)"
@@ -395,8 +424,13 @@ def analyze_short_term(sym, mode="INTRADAY"):
         "entry": entry_zone,
         "tp": take_profit,
         "sl": stop_loss,
+        "stop_50": stop_50,
+        "stop_profit": stop_profit,
+        "sl_alert": sl_alert,
         "gain_pct": round(pot_gain_pct, 2),
         "risk_pct": round(pot_risk_pct, 2),
+        "stop_50_pct": round(stop_50_pct, 2),
+        "stop_prof_pct": round(stop_prof_pct, 2),
         "rr": rr_ratio,
     }
 def render_quantfury_trading(get_logo_url_fn):
@@ -443,12 +477,11 @@ def render_quantfury_trading(get_logo_url_fn):
         st.session_state.trd_mode = "SWING"
 
     trade_budget = m4.number_input("Mărime Poziție ($):", 10.0, 50000.0, 50.0, 10.0)
-
     coins = st.session_state.trd_coins if st.session_state.trd_coins else DEFAULT_CRYPTO_TRADING
 
     results = {}
     src_counts = {"Binance": 0, "KuCoin": 0, "Kraken": 0, "Eroare": 0}
-    failed_syms = []
+    failed_syms = list()
 
     for c_sym in coins:
         res = analyze_short_term(c_sym, st.session_state.trd_mode)
@@ -481,7 +514,6 @@ def render_quantfury_trading(get_logo_url_fn):
         st.warning(f"{status_msg} — ⚠️ Simboluri fără date: **{', '.join(failed_syms)}**")
     else:
         st.success(status_msg)
-
     c_sel, c_filt = st.columns((2, 1))
     only_signals = c_filt.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
     filtered_coins = [
@@ -496,6 +528,8 @@ def render_quantfury_trading(get_logo_url_fn):
 
     net_profit_val = round(trade_budget * (r["gain_pct"] / 100), 2)
     max_loss_val = round(trade_budget * (r["risk_pct"] / 100), 2)
+    stop_50_val = round(trade_budget * (r["stop_50_pct"] / 100), 2)
+    stop_prof_val = round(trade_budget * (r["stop_prof_pct"] / 100), 2)
 
     is_short = r["direction"] == "SHORT"
     dir_badge = "🔴 SHORT (VENDER)" if is_short else "🟢 LONG (COMPRAR)"
@@ -503,19 +537,23 @@ def render_quantfury_trading(get_logo_url_fn):
 
     st.markdown(
         f'<div class="hud" style="border-left:5px solid {border_col};">'
-        f'<div class="t-sm">{r["sym"]} • <b>{dir_badge}</b> • Scor Confluență MTF: <b>{r["score"]}/100</b> • Sursă: <b>{r["source"]}</b></div>'
+        f'<div class="t-sm">{r["sym"]} • <b>{dir_badge}</b> • Scor Confluență MTF: <b>{r["score"]}/100</b> • Sursă: <b>{r["source"]}</b> • <b>{r["sl_alert"]}</b></div>'
         f'<div style="font-size:1.15rem;font-weight:700;margin-top:3px;">{r["action"]}</div>'
         f'<div style="font-size:0.82rem;color:#CBD5E1;margin-top:3px;">{" | ".join(r["reasons"])}</div>'
         f'</div>',
         unsafe_allow_html=True,
     )
 
-    k1, k2, k3, k4 = st.columns(4)
+    k1, k2, k3 = st.columns(3)
     _hud_card(k1, "PREȚ CURENT", f"{r['cur']} $", f"RSI: {r['rsi']}% • R/R: 1:{r['rr']}")
     dir_col = "#FF5722" if is_short else "#00FF66"
     _hud_card(k2, f"{'🔴' if is_short else '🟢'} PREȚ INTRARE ({r['direction']})", f"{r['entry']} $", "Ordin Limit / Market", dir_col)
     _hud_card(k3, "🎯 IEȘIRE PROFIT (TP)", f"{r['tp']} $", f"+{r['gain_pct']}% (+{net_profit_val} $)", "#00F3FF")
-    _hud_card(k4, "🛡️ PROTECȚIE (SL)", f"{r['sl']} $", f"-{r['risk_pct']}% (-{max_loss_val} $)", "#F59E0B")
+
+    s1, s2, s3 = st.columns(3)
+    _hud_card(s1, "🛡️ STOP LOSS (MAXIM)", f"{r['sl']} $", f"-{r['risk_pct']}% (-{max_loss_val} $)", "#FF5722")
+    _hud_card(s2, "⚖️ STOP 50% (JUMĂTATE TP)", f"{r['stop_50']} $", f"+{r['stop_50_pct']}% (+{stop_50_val} $)", "#F59E0B")
+    _hud_card(s3, "🔒 STOP PROFIT (75% TP)", f"{r['stop_profit']} $", f"+{r['stop_prof_pct']}% (+{stop_prof_val} $)", "#00FF66")
 
     dfp = r["df"].tail(100)
     fig = go.Figure()
@@ -525,19 +563,21 @@ def render_quantfury_trading(get_logo_url_fn):
             name="Preț", increasing_line_color="#00FF66", decreasing_line_color="#FF5722"
         )
     )
-    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=2.0, annotation_text=f"🎯 IEȘIRE PROFIT (TP): {r['tp']} $")
-    fig.add_hline(y=r["entry"], line_color=dir_col, line_dash="dash", line_width=1.8, annotation_text=f"⚡ INTRARE {r['direction']}: {r['entry']} $")
-    fig.add_hline(y=r["sl"], line_color="#F59E0B", line_width=2.0, annotation_text=f"🛡️ STOP LOSS (SL): {r['sl']} $")
+    fig.add_hline(y=r["tp"], line_color="#00F3FF", line_width=2.0, annotation_text=f"🎯 TP: {r['tp']} $", annotation_position="top left")
+    fig.add_hline(y=r["stop_profit"], line_color="#00FF66", line_dash="dot", line_width=1.8, annotation_text=f"🔒 STOP PROFIT (75%): {r['stop_profit']} $", annotation_position="top left")
+    fig.add_hline(y=r["stop_50"], line_color="#F59E0B", line_dash="dot", line_width=1.8, annotation_text=f"⚖️ STOP 50%: {r['stop_50']} $", annotation_position="top left")
+    fig.add_hline(y=r["entry"], line_color=dir_col, line_dash="dash", line_width=1.8, annotation_text=f"⚡ INTRARE {r['direction']}: {r['entry']} $", annotation_position="bottom left")
+    fig.add_hline(y=r["sl"], line_color="#FF5722", line_width=2.0, annotation_text=f"🛡️ STOP LOSS: {r['sl']} $", annotation_position="bottom left")
 
     fig.update_layout(
         paper_bgcolor="#0B0E14", plot_bgcolor="#0B0E14", font_color="#E2E8F0",
-        height=400, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), showlegend=False
+        height=430, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), showlegend=False
     )
     st.plotly_chart(fig, use_container_width=True)
 
     st.caption("📡 RADAR OPORTUNITĂȚI QUANTFURY (SORTAT DUPĂ CONFLUENȚĂ MTF)")
     sorted_res = sorted(results.values(), key=lambda item: item["score"], reverse=True)
-    tbl_rows = []
+    tbl_rows = list()
     for d in sorted_res:
         src_badge = {"Binance": "🟢 Binance", "KuCoin": "🟡 KuCoin", "Kraken": "🔵 Kraken"}.get(d["source"], d["source"])
         tbl_rows.append({
@@ -550,6 +590,9 @@ def render_quantfury_trading(get_logo_url_fn):
             "Intrare": f"{d['entry']} $",
             "Ieșire (TP)": f"{d['tp']} $ (+{d['gain_pct']}%)",
             "Stop Loss": f"{d['sl']} $ (-{d['risk_pct']}%)",
+            "Stop 50%": f"{d['stop_50']} $ (+{d['stop_50_pct']}%)",
+            "Stop Profit": f"{d['stop_profit']} $ (+{d['stop_prof_pct']}%)",
+            "🔔 Acțiune SL": d["sl_alert"],
             "Decizie": d["action"],
         })
     st.dataframe(
