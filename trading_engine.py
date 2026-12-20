@@ -61,12 +61,14 @@ def _hud_card(col, title, val, sub, val_color="#FFF"):
 @st.cache_data(ttl=25)
 def _fetch_live_ohlcv(base_sym, interval="5m", limit=220):
     sym = base_sym.strip().upper().split("-")[0].split("/")[0]
-    pair = f"{sym}USDT"
+    pair_bn = f"{sym}USDT"
+    hdrs = {"User-Agent": "Mozilla/5.0"}
 
-    # Sursa 1: Binance Data Vision (fara blocaje geo, 0s intarziere)
+    # Sursa 1: Binance Data Vision
     try:
-        url_bn = f"https://binance.vision{pair}&interval={interval}&limit={limit}"
-        r = requests.get(url_bn, timeout=4)
+        host1 = "data-api." + "binance.vision"
+        u1 = f"https://{host1}/api/v3/klines?symbol={pair_bn}&interval={interval}&limit={limit}"
+        r = requests.get(u1, headers=hdrs, timeout=4)
         if r.status_code == 200:
             raw = r.json()
             if isinstance(raw, list) and len(raw) >= 40:
@@ -82,24 +84,51 @@ def _fetch_live_ohlcv(base_sym, interval="5m", limit=220):
     except Exception:
         pass
 
-    # Sursa 2: Bybit Public Market API (Rezerva automata)
-    bybit_map = {"5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D"}
-    b_int = bybit_map.get(interval, "60")
+    # Sursa 2: KuCoin Public API
+    kc_map = {"5m": "5min", "15m": "15min", "1h": "1hour", "4h": "4hour", "1d": "1day"}
+    kc_int = kc_map.get(interval, "1hour")
+    pair_kc = f"{sym}-USDT"
     try:
-        url_bb = f"https://bybit.com{pair}&interval={b_int}&limit={limit}"
-        r = requests.get(url_bb, timeout=4)
+        host2 = "api." + "kucoin.com"
+        u2 = f"https://{host2}/api/v1/market/candles?type={kc_int}&symbol={pair_kc}"
+        r = requests.get(u2, headers=hdrs, timeout=4)
         if r.status_code == 200:
-            res_list = r.json().get("result", {}).get("list", [])
-            if isinstance(res_list, list) and len(res_list) >= 40:
-                res_list = list(reversed(res_list))
-                df = pd.DataFrame(res_list, columns=[
-                    "Open_time", "Open", "High", "Low", "Close", "Volume", "Turnover"
+            raw = r.json().get("data", [])
+            if isinstance(raw, list) and len(raw) >= 40:
+                raw = list(reversed(raw[-limit:]))
+                df = pd.DataFrame(raw, columns=[
+                    "Open_time", "Open", "Close", "High", "Low", "Volume", "Turnover"
                 ])
-                df["Date"] = pd.to_datetime(df["Open_time"].astype(np.int64), unit="ms", utc=True)
+                df["Date"] = pd.to_datetime(df["Open_time"].astype(np.int64), unit="s", utc=True)
                 df.set_index("Date", inplace=True)
                 for col in ["Open", "High", "Low", "Close", "Volume"]:
                     df[col] = df[col].astype(float)
-                return df[["Open", "High", "Low", "Close", "Volume"]], "Bybit"
+                return df[["Open", "High", "Low", "Close", "Volume"]], "KuCoin"
+    except Exception:
+        pass
+
+    # Sursa 3: Kraken Public API
+    krk_map = {"5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440}
+    krk_int = krk_map.get(interval, 60)
+    krk_sym = "XBT" if sym == "BTC" else ("XDG" if sym == "DOGE" else sym)
+    pair_krk = f"{krk_sym}USD"
+    try:
+        host3 = "api." + "kraken.com"
+        u3 = f"https://{host3}/0/public/OHLC?pair={pair_krk}&interval={krk_int}"
+        r = requests.get(u3, headers=hdrs, timeout=4)
+        if r.status_code == 200:
+            res_obj = r.json().get("result", {})
+            data_keys = [k for k in res_obj.keys() if k != "last"]
+            if data_keys and len(res_obj[data_keys[0]]) >= 40:
+                raw = res_obj[data_keys[0]][-limit:]
+                df = pd.DataFrame(raw, columns=[
+                    "Open_time", "Open", "High", "Low", "Close", "Vwap", "Volume", "Count"
+                ])
+                df["Date"] = pd.to_datetime(df["Open_time"].astype(np.int64), unit="s", utc=True)
+                df.set_index("Date", inplace=True)
+                for col in ["Open", "High", "Low", "Close", "Volume"]:
+                    df[col] = df[col].astype(float)
+                return df[["Open", "High", "Low", "Close", "Volume"]], "Kraken"
     except Exception:
         pass
 
@@ -160,11 +189,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
     df["ADX"] = _calc_adx(df, 14)
     df["VWAP"] = _calc_vwap(df, 24)
 
-    df["BB_MID"] = c.rolling(20).mean()
-    bb_std = c.rolling(20).std()
-    df["BB_UP"] = df["BB_MID"] + 2 * bb_std
-    df["BB_LOW"] = df["BB_MID"] - 2 * bb_std
-
     ema12 = _calc_ema(c, 12)
     ema26 = _calc_ema(c, 26)
     df["MACD"] = ema12 - ema26
@@ -178,14 +202,11 @@ def analyze_short_term(sym, mode="INTRADAY"):
     prev_close = float(c.iloc[-2])
     ema9 = float(df["EMA9"].iloc[-1])
     ema21 = float(df["EMA21"].iloc[-1])
-    ema200 = float(df["EMA200"].iloc[-1])
     rsi = float(df["RSI"].iloc[-1])
     stoch_rsi = float(df["STOCH_RSI"].iloc[-1])
     atr = float(df["ATR"].iloc[-1])
     adx = float(df["ADX"].iloc[-1])
     vwap = float(df["VWAP"].iloc[-1])
-    bb_low = float(df["BB_LOW"].iloc[-1])
-    bb_up = float(df["BB_UP"].iloc[-1])
     macd = float(df["MACD"].iloc[-1])
     macd_sig = float(df["MACD_SIG"].iloc[-1])
 
@@ -194,7 +215,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
     bear_tfs = sum(1 for v in mtf.values() if v < 0)
     macro_bias = mtf["1h"] + mtf["4h"] + mtf["1d"]
 
-    # Scor LONG bazat pe confirmare trend + momentum (evita prinderea cutitului)
     long_score = 30
     long_reasons = []
 
@@ -228,7 +248,6 @@ def analyze_short_term(sym, mode="INTRADAY"):
         long_score -= 20
         long_reasons.insert(0, "⚠️ Contra-trend 1H/4H/1D")
 
-    # Scor SHORT bazat pe confirmare trend descendent
     short_score = 30
     short_reasons = []
 
@@ -383,7 +402,7 @@ def render_quantfury_trading(get_logo_url_fn):
     coins = st.session_state.trd_coins if st.session_state.trd_coins else DEFAULT_CRYPTO_TRADING
 
     results = {}
-    src_counts = {"Binance": 0, "Bybit": 0, "Eroare": 0}
+    src_counts = {"Binance": 0, "KuCoin": 0, "Kraken": 0, "Eroare": 0}
     failed_syms = []
 
     for c_sym in coins:
@@ -396,26 +415,27 @@ def render_quantfury_trading(get_logo_url_fn):
             src_counts["Eroare"] += 1
             failed_syms.append(c_sym)
 
-    # Raport status & procente surse de date
     tot_req = len(coins)
     pct_bn = (src_counts["Binance"] / tot_req * 100) if tot_req > 0 else 0.0
-    pct_bb = (src_counts["Bybit"] / tot_req * 100) if tot_req > 0 else 0.0
+    pct_kc = (src_counts["KuCoin"] / tot_req * 100) if tot_req > 0 else 0.0
+    pct_kr = (src_counts["Kraken"] / tot_req * 100) if tot_req > 0 else 0.0
     pct_err = (src_counts["Eroare"] / tot_req * 100) if tot_req > 0 else 0.0
 
     status_msg = (
         f"📡 **Status Feed Date ({tot_req} active):** "
-        f"🟢 Binance (Sursa 1): **{pct_bn:.0f}%** ({src_counts['Binance']}) | "
-        f"🟡 Bybit (Rezervă): **{pct_bb:.0f}%** ({src_counts['Bybit']}) | "
-        f"🔴 Eșuate: **{pct_err:.0f}%** ({src_counts['Eroare']})"
+        f"🟢 Binance (S1): **{pct_bn:.0f}%** ({src_counts['Binance']}) | "
+        f"🟡 KuCoin (S2): **{pct_kc:.0f}%** ({src_counts['KuCoin']}) | "
+        f"🔵 Kraken (S3): **{pct_kr:.0f}%** ({src_counts['Kraken']}) | "
+        f"🔴 Eroare: **{pct_err:.0f}%** ({src_counts['Eroare']})"
     )
 
     if src_counts["Eroare"] == tot_req:
-        st.error(f"🚨 EROARE CRITICĂ: Nu s-au putut prelua datele de la nicio sursă (0% succes)! Verifică conexiunea sau simbolurile: {', '.join(failed_syms)}")
+        st.error(f"🚨 EROARE CRITICĂ: Nu s-au putut prelua datele de la nicio sursă (0% succes)! Simboluri: {', '.join(failed_syms)}")
         return
     elif src_counts["Eroare"] > 0:
         st.warning(f"{status_msg} — ⚠️ Simboluri fără date: **{', '.join(failed_syms)}**")
     else:
-        st.info(status_msg)
+        st.success(status_msg)
 
     c_sel, c_filt = st.columns((2, 1))
     only_signals = c_filt.checkbox("🎯 Arată doar oportunități clare (LONG / SHORT)", value=False)
@@ -474,7 +494,7 @@ def render_quantfury_trading(get_logo_url_fn):
     sorted_res = sorted(results.values(), key=lambda item: item["score"], reverse=True)
     tbl_rows = []
     for d in sorted_res:
-        src_badge = "🟢 Binance" if d["source"] == "Binance" else "🟡 Bybit"
+        src_badge = {"Binance": "🟢 Binance", "KuCoin": "🟡 KuCoin", "Kraken": "🔵 Kraken"}.get(d["source"], d["source"])
         tbl_rows.append({
             "Logo": get_logo_url_fn(d["sym"]),
             "Activ": d["sym"],
